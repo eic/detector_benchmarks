@@ -1,3 +1,14 @@
+#include <podio/Reader.h>
+#include <edm4hep/MCParticleCollection.h>
+#include <edm4hep/RawCalorimeterHitCollection.h>
+#include <edm4eic/CalorimeterHitCollection.h>
+#include <edm4eic/ClusterCollection.h>
+#include <edm4eic/ReconstructedParticleCollection.h>
+
+R__LOAD_LIBRARY(podioIO)
+R__LOAD_LIBRARY(edm4hep)
+R__LOAD_LIBRARY(edm4eic)
+
 //------------------
 void fwd_neutrons_recon(std::string inputfile, std::string outputfile){
 
@@ -81,42 +92,12 @@ void fwd_neutrons_recon(std::string inputfile, std::string outputfile){
     h2_neut_rec->GetXaxis()->SetTitle("x [mm]"); h2_neut_rec->GetXaxis()->CenterTitle();
     h2_neut_rec->GetYaxis()->SetTitle("y [mm]"); h2_neut_rec->GetYaxis()->CenterTitle();
 
-    //Read ROOT file
-    TFile* file = new TFile(inputfile.c_str());
-    TTree *tree = (TTree*) file->Get("events"); 
+    //Open input file (TTree or RNTuple)
+    auto reader = podio::makeReader(inputfile);
+    const auto n_events = reader.getEvents();
  
-    cout<<"Total number of events to analyze is "<<tree->GetEntries()<<endl;
+    cout<<"Total number of events to analyze is "<<n_events<<endl;
 
-    //Create Array Reader
-    TTreeReader tr(tree);
-
-    TTreeReaderArray<int>   gen_status(tr, "MCParticles.generatorStatus");
-    TTreeReaderArray<int>   gen_pid(tr, "MCParticles.PDG");
-    TTreeReaderArray<double> gen_px(tr, "MCParticles.momentum.x");
-    TTreeReaderArray<double> gen_py(tr, "MCParticles.momentum.y");
-    TTreeReaderArray<double> gen_pz(tr, "MCParticles.momentum.z");
-    TTreeReaderArray<double> gen_mass(tr, "MCParticles.mass");
-    TTreeReaderArray<float> gen_charge(tr, "MCParticles.charge");
-    TTreeReaderArray<double> gen_vx(tr, "MCParticles.vertex.x");
-    TTreeReaderArray<double> gen_vy(tr, "MCParticles.vertex.y");
-    TTreeReaderArray<double> gen_vz(tr, "MCParticles.vertex.z");
-
-    //ZDC LYSO ECal
-    TTreeReaderArray<int> ecal_adc(tr,"EcalFarForwardZDCRawHits.amplitude");
-    TTreeReaderArray<float> ecal_hit_e(tr,"EcalFarForwardZDCRecHits.energy");
-    TTreeReaderArray<float> ecal_cluster_energy(tr, "EcalFarForwardZDCClusters.energy");
-
-    //ZDC SiPM-on-tile HCal
-    TTreeReaderArray<int> hcal_adc(tr,"HcalFarForwardZDCRawHits.amplitude");
-    TTreeReaderArray<float> hcal_hit_e(tr, "HcalFarForwardZDCRecHits.energy");
-    TTreeReaderArray<float> hcal_cluster_energy(tr, "HcalFarForwardZDCClusters.energy");
-    
-    //Reconstructed neutron quantity
-    TTreeReaderArray<float> rec_neutron_energy(tr,"ReconstructedFarForwardZDCNeutrals.energy");
-    TTreeReaderArray<float> rec_neutron_px(tr,"ReconstructedFarForwardZDCNeutrals.momentum.x");
-    TTreeReaderArray<float> rec_neutron_py(tr,"ReconstructedFarForwardZDCNeutrals.momentum.y");
-    TTreeReaderArray<float> rec_neutron_pz(tr,"ReconstructedFarForwardZDCNeutrals.momentum.z");
-    TTreeReaderArray<int> rec_neutron_PDG(tr,"ReconstructedFarForwardZDCNeutrals.PDG");
     //Other variables
     int counter(0);
     
@@ -127,20 +108,31 @@ void fwd_neutrons_recon(std::string inputfile, std::string outputfile){
     float hcal_e_tot(0);
     
     //Loop over events
-    while (tr.Next()) {
+    for (size_t ievent = 0; ievent < n_events; ievent++) {
 	
 	if(counter%100==0) cout<<"Analyzing event "<<counter<<endl;
 	counter++;
+
+       const auto event = reader.readEvent(ievent);
+       const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
+       const auto& ecal_raw_hits = event.get<edm4hep::RawCalorimeterHitCollection>("EcalFarForwardZDCRawHits");
+       const auto& ecal_hits = event.get<edm4eic::CalorimeterHitCollection>("EcalFarForwardZDCRecHits");
+       const auto& ecal_clusters = event.get<edm4eic::ClusterCollection>("EcalFarForwardZDCClusters");
+       const auto& hcal_raw_hits = event.get<edm4hep::RawCalorimeterHitCollection>("HcalFarForwardZDCRawHits");
+       const auto& hcal_hits = event.get<edm4eic::CalorimeterHitCollection>("HcalFarForwardZDCRecHits");
+       const auto& hcal_clusters = event.get<edm4eic::ClusterCollection>("HcalFarForwardZDCClusters");
+       const auto& rec_neutrons = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedHcalFarForwardZDCNeutrals");
 
        //Reset variables
        ecal_e_tot = 0;
        hcal_e_tot = 0;
 
        //Loop over generated particles, select primary neutron
-       for(int igen=0;igen<gen_status.GetSize();igen++){
-        	if(gen_status[igen]==1 && gen_pid[igen]==2112){
+       for(const auto& mcp : mcparticles){
+        	if(mcp.getGeneratorStatus()==1 && mcp.getPDG()==2112){
 
-                     neut_true.SetXYZM(gen_px[igen],gen_py[igen],gen_pz[igen],gen_mass[igen]);
+                     const auto& mom = mcp.getMomentum();
+                     neut_true.SetXYZM(mom.x,mom.y,mom.z,mcp.getMass());
                      h1_neut->Fill(neut_true.Theta()*TMath::RadToDeg(),neut_true.E());
 
 			//Wrt proton beam direction
@@ -153,30 +145,30 @@ void fwd_neutrons_recon(std::string inputfile, std::string outputfile){
        } //End loop over generated particles
 
        //Loop over ECal ADC hits (Raw hits may have different length than Rec hits due to zero supression)
-       for(int iadc=0;iadc<ecal_adc.GetSize();iadc++){
-               h1_ecal_adc->Fill(ecal_adc[iadc]);  
+       for(const auto& raw_hit : ecal_raw_hits){
+               h1_ecal_adc->Fill(raw_hit.getAmplitude());
        }
 
        //Loop over ECal hits
-       for(int ihit=0;ihit<ecal_hit_e.GetSize();ihit++){
-               ecal_e_tot +=  ecal_hit_e[ihit];           
+       for(const auto& hit : ecal_hits){
+               ecal_e_tot +=  hit.getEnergy();
        }
 
        //Loop over ECal ADC hits (Raw hits may have different length than Rec hits due to zero supression)
-       for(int iadc=0;iadc<hcal_adc.GetSize();iadc++){
-               h1_hcal_adc->Fill(hcal_adc[iadc]);            
+       for(const auto& raw_hit : hcal_raw_hits){
+               h1_hcal_adc->Fill(raw_hit.getAmplitude());
        }
 
        //Loop over HCal hits
-       for(int ihit=0;ihit<hcal_hit_e.GetSize();ihit++){
-               hcal_e_tot +=  hcal_hit_e[ihit];           
+       for(const auto& hit : hcal_hits){
+               hcal_e_tot +=  hit.getEnergy();
        }
 
        //ECal cluster size
-       int ecal_clus_size = ecal_cluster_energy.GetSize();
+       int ecal_clus_size = ecal_clusters.size();
 
        //HCal cluster size
-       int hcal_clus_size = hcal_cluster_energy.GetSize();
+       int hcal_clus_size = hcal_clusters.size();
 
        //Fill histograms for total energy and clusters
        h1_ecal->Fill(ecal_e_tot);
@@ -190,17 +182,18 @@ void fwd_neutrons_recon(std::string inputfile, std::string outputfile){
                 h3_hcal->Fill(hcal_clus_size);
 
                 //HCal cluster energy -- 1 cluster events
-                if(hcal_clus_size==1) h4_hcal->Fill(hcal_cluster_energy[0]);
+                if(hcal_clus_size==1) h4_hcal->Fill(hcal_clusters[0].getEnergy());
        }
 
        //Reconstructed neutron(s)
-       for(int irec=0;irec<rec_neutron_energy.GetSize();irec++){
-	 if (rec_neutron_PDG[irec] != 2112)
+       for(const auto& rec_neutron : rec_neutrons){
+	 if (rec_neutron.getPDG() != 2112)
 	   continue;
                 if(neut_true_rot.Theta()*1000. < 3.5 && hcal_clus_size==1){
-                        h1_neut_rec->Fill(rec_neutron_energy[irec]);
+                        h1_neut_rec->Fill(rec_neutron.getEnergy());
 
-                        TVector3 neut_rec(rec_neutron_px[irec],rec_neutron_py[irec],rec_neutron_pz[irec]);
+                        const auto& rec_mom = rec_neutron.getMomentum();
+                        TVector3 neut_rec(rec_mom.x,rec_mom.y,rec_mom.z);
                         
                         //Wrt proton beam direction
 			TVector3 neut_rec_rot = neut_rec;

@@ -13,12 +13,16 @@
 #include <iostream>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <TH1D.h>
 #include <TH2D.h>
 #include <TFile.h>
 #include <TROOT.h>
-#include <TTreeReader.h>
-#include <TTreeReaderArray.h>
+#include <podio/Reader.h>
+#include <edm4hep/MCParticleCollection.h>
+#include <edm4eic/ClusterCollection.h>
+#include <edm4eic/ReconstructedParticleCollection.h>
+#include <edm4eic/TrackerHitCollection.h>
 #include <TString.h>
 #include <TVector3.h>
 
@@ -31,8 +35,6 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 	
 	cout << "Input FileList: " << fileList << endl;
 	string fileName;
-	TFile * inputRootFile;
-	TTree * rootTree;
 	TString outputFileName = outputDir + "/output.root";
 	cout << "Output file: " << outputFileName << endl;
 
@@ -177,97 +179,41 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 
 	    cout << "Input file " << fileCounter << ": " << fileName << endl;
 
-	    inputRootFile = new TFile(tmp);
-	    if(inputRootFile->IsZombie()){ cout << "MISSING_ROOT_FILE"<< fileName << endl; continue;}
+	    std::optional<podio::Reader> reader;
+	    try {
+	        reader.emplace(podio::makeReader(fileName));
+	    } catch (const std::exception& e) {
+	        cout << "MISSING_ROOT_FILE" << fileName << " (" << e.what() << ")" << endl;
+	        continue;
+	    }
 		
 		fileCounter++;
 
-		TTree * evtTree = (TTree*)inputRootFile->Get("events");
+		const auto numEvents = reader->getEvents();
 
-		int numEvents = evtTree->GetEntries();
+		cout << "file has " << numEvents <<  " events..." << endl;
 
-    	TTreeReader tree_reader(evtTree);       // !the tree reader
+		for (size_t iFileEvent = 0; iFileEvent < numEvents; iFileEvent++) {
 
-		//MC particles
-    
-    	TTreeReaderArray<double> mc_px_array = {tree_reader, "MCParticles.momentum.x"};
-    	TTreeReaderArray<double> mc_py_array = {tree_reader, "MCParticles.momentum.y"};
-    	TTreeReaderArray<double> mc_pz_array = {tree_reader, "MCParticles.momentum.z"};
-    	TTreeReaderArray<double> mc_mass_array = {tree_reader, "MCParticles.mass"};
-    	TTreeReaderArray<int> mc_pdg_array = {tree_reader, "MCParticles.PDG"};
-		TTreeReaderArray<int> mc_genStatus_array = {tree_reader, "MCParticles.generatorStatus"};
+			const auto event = reader->readEvent(iFileEvent);
 
-		TTreeReaderArray<double> truth_px_array = {tree_reader, "MCParticlesHeadOnFrameNoBeamFX.momentum.x"};
-        TTreeReaderArray<double> truth_py_array = {tree_reader, "MCParticlesHeadOnFrameNoBeamFX.momentum.y"};
-        TTreeReaderArray<double> truth_pz_array = {tree_reader, "MCParticlesHeadOnFrameNoBeamFX.momentum.z"};
-        TTreeReaderArray<double> truth_mass_array = {tree_reader, "MCParticlesHeadOnFrameNoBeamFX.mass"};
-        TTreeReaderArray<int> truth_pdg_array = {tree_reader, "MCParticlesHeadOnFrameNoBeamFX.PDG"};
-        TTreeReaderArray<int> truth_genStatus_array = {tree_reader, "MCParticlesHeadOnFrameNoBeamFX.generatorStatus"};	
-		
-	
-		//Roman pots -- momentum vector
-   	 	TTreeReaderArray<float> reco_RP_px = {tree_reader, "ForwardRomanPotRecParticles.momentum.x"};
-    	TTreeReaderArray<float> reco_RP_py = {tree_reader, "ForwardRomanPotRecParticles.momentum.y"};
-    	TTreeReaderArray<float> reco_RP_pz = {tree_reader, "ForwardRomanPotRecParticles.momentum.z"};
-	
-		//Off-Momentum -- momentum vector
-		TTreeReaderArray<float> reco_OMD_px = {tree_reader, "ForwardOffMRecParticles.momentum.x"};
-        TTreeReaderArray<float> reco_OMD_py = {tree_reader, "ForwardOffMRecParticles.momentum.y"};
-        TTreeReaderArray<float> reco_OMD_pz = {tree_reader, "ForwardOffMRecParticles.momentum.z"};
-	
-		//hit locations (for debugging)
-   	 	TTreeReaderArray<float> global_hit_RP_x = {tree_reader, "ForwardRomanPotRecParticles.referencePoint.x"};
-    	TTreeReaderArray<float> global_hit_RP_y = {tree_reader, "ForwardRomanPotRecParticles.referencePoint.y"};
-    	TTreeReaderArray<float> global_hit_RP_z = {tree_reader, "ForwardRomanPotRecParticles.referencePoint.z"};
-
-		//hit locations (for debugging)
-        TTreeReaderArray<float> global_hit_OMD_x = {tree_reader, "ForwardOffMRecParticles.referencePoint.x"};
-        TTreeReaderArray<float> global_hit_OMD_y = {tree_reader, "ForwardOffMRecParticles.referencePoint.y"};
-        TTreeReaderArray<float> global_hit_OMD_z = {tree_reader, "ForwardOffMRecParticles.referencePoint.z"};
-		
-		//b0 tracker hits
-		TTreeReaderArray<float> b0_hits_x = {tree_reader, "B0TrackerRecHits.position.x"};
-    	TTreeReaderArray<float> b0_hits_y = {tree_reader, "B0TrackerRecHits.position.y"};
-    	TTreeReaderArray<ULong_t> b0_hits_cellID = {tree_reader, "B0TrackerRecHits.cellID"};
-		TTreeReaderArray<float> b0_MC_momentum_x = {tree_reader, "B0TrackerHits.momentum.x"};
-        TTreeReaderArray<float> b0_MC_momentum_y = {tree_reader, "B0TrackerHits.momentum.y"};
-        TTreeReaderArray<float> b0_MC_momentum_z = {tree_reader, "B0TrackerHits.momentum.z"};
-		TTreeReaderArray<float> b0_hits_eDep = {tree_reader, "B0TrackerRecHits.edep"}; //deposited energy per hit
-	
-	
-		//b0 EMCAL
-		TTreeReaderArray<float> b0_cluster_x = {tree_reader, "B0ECalClusters.position.x"};
-    	TTreeReaderArray<float> b0_cluster_y = {tree_reader, "B0ECalClusters.position.y"};
-		TTreeReaderArray<float>  b0_cluster_energy = {tree_reader, "B0ECalClusters.energy"}; //deposited energy in cluster
-		
-		//reco tracks (where b0 tracks live!!!)
-		//TTreeReaderArray<float> reco_track_x = {tree_reader, "ReconstructedChargedParticles.momentum.x"};
-    	//TTreeReaderArray<float> reco_track_y = {tree_reader, "ReconstructedChargedParticles.momentum.y"};
-    	//TTreeReaderArray<float> reco_track_z = {tree_reader, "ReconstructedChargedParticles.momentum.z"};
-		//TTreeReaderArray<int> reco_track_PDG = {tree_reader, "ReconstructedChargedParticles.PDG"};
-		
-		TTreeReaderArray<float> reco_track_x = {tree_reader, "ReconstructedTruthSeededChargedParticles.momentum.x"};
-    	TTreeReaderArray<float> reco_track_y = {tree_reader, "ReconstructedTruthSeededChargedParticles.momentum.y"};
-    	TTreeReaderArray<float> reco_track_z = {tree_reader, "ReconstructedTruthSeededChargedParticles.momentum.z"};
-		TTreeReaderArray<int> reco_track_PDG = {tree_reader, "ReconstructedTruthSeededChargedParticles.PDG"};
-		
-		//forward EMCAL endcap
-		TTreeReaderArray<float> pECAL_cluster_x = {tree_reader, "EcalEndcapPTruthClusters.position.x"};
-        TTreeReaderArray<float> pECAL_cluster_y = {tree_reader, "EcalEndcapPTruthClusters.position.y"};
-        TTreeReaderArray<float> pECAL_cluster_z = {tree_reader, "EcalEndcapPTruthClusters.position.z"};
-        TTreeReaderArray<float>  pECAL_cluster_energy = {tree_reader, "EcalEndcapPTruthClusters.energy"};
-
-		//ZDC EMCAL
-		//TTreeReaderArray<float> zdc_ecal_cluster_x = {tree_reader, "ZDCEcalClusters.position.x"};
-    	//TTreeReaderArray<float> zdc_ecal_cluster_y = {tree_reader, "ZDCEcalClusters.position.y"};
-    	//TTreeReaderArray<float> zdc_ecal_cluster_z = {tree_reader, "ZDCEcalClusters.position.z"};
-		//TTreeReaderArray<float>  zdc_ecal_cluster_energy = {tree_reader, "ZDCEcalClusters.energy"}; //deposited energy in cluster
-		
-
-		cout << "file has " << evtTree->GetEntries() <<  " events..." << endl;
-
-		tree_reader.SetEntriesRange(0, evtTree->GetEntries());
-		while (tree_reader.Next()) {
+			//MC particles
+			const auto& mc_particles = event.get<edm4hep::MCParticleCollection>("MCParticles");
+			//MC particles where the afterburner effects + crossing angle are removed
+			const auto& truth_particles = event.get<edm4hep::MCParticleCollection>("MCParticlesHeadOnFrameNoBeamFX");
+			//Roman pots
+			const auto& reco_RP = event.get<edm4eic::ReconstructedParticleCollection>("ForwardRomanPotRecParticles");
+			//Off-Momentum
+			const auto& reco_OMD = event.get<edm4eic::ReconstructedParticleCollection>("ForwardOffMRecParticles");
+			//b0 tracker hits
+			const auto& b0_hits = event.get<edm4eic::TrackerHitCollection>("B0TrackerRecHits");
+			//b0 EMCAL
+			const auto& b0_clusters = event.get<edm4eic::ClusterCollection>("B0ECalClusters");
+			//reco tracks (where b0 tracks live!!!)
+			//const auto& reco_tracks = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedChargedParticles");
+			const auto& reco_tracks = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedTruthSeededChargedParticles");
+			//forward EMCAL endcap
+			const auto& pECAL_clusters = event.get<edm4eic::ClusterCollection>("EcalEndcapPTruthClusters");
 
 			//cout << "Reading event: " << iEvent << endl;
 
@@ -282,11 +228,12 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 			double maxPt=-99.;			
 			
 			//loop over TRUTH particles where the afterburner effects + crossing angle are compeltely removed
-			for(int imc = 0; imc < truth_px_array.GetSize(); imc++){
-				mctrk.SetXYZ(truth_px_array[imc], truth_py_array[imc], truth_pz_array[imc]);
+			for(const auto& truth_particle : truth_particles){
+				const auto& truth_mom = truth_particle.getMomentum();
+				mctrk.SetXYZ(truth_mom.x, truth_mom.y, truth_mom.z);
 				final_mc_track.SetXYZ(-999, -999, -999);
 
-				if(truth_pdg_array[imc] == 2212 && truth_genStatus_array[imc] == 1){ //only checking final-state protons here
+				if(truth_particle.getPDG() == 2212 && truth_particle.getGeneratorStatus() == 1){ //only checking final-state protons here
 				
 					if(mctrk.Mag() < 0.0){ continue; }
 
@@ -300,7 +247,7 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 				
 					h_pt_squared_TRUTH->Fill(mctrk.Perp()*mctrk.Perp());
 					
-					//if(reco_RP_px.GetSize() > 0){h_pt_RomanPots->Fill(mctrk.Perp());} //for acceptance only plot
+					//if(reco_RP.size() > 0){h_pt_RomanPots->Fill(mctrk.Perp());} //for acceptance only plot
 					
 					//final_mc_track = mctrk;
 					//break;
@@ -308,11 +255,12 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 			}
 						
 			//MC Particles loop
-	    	for(int imc=0;imc<mc_px_array.GetSize();imc++){
-	    		mctrk.SetXYZ(mc_px_array[imc], mc_py_array[imc], mc_pz_array[imc]);	
+	    	for(const auto& mc_particle : mc_particles){
+	    		const auto& mc_mom = mc_particle.getMomentum();
+	    		mctrk.SetXYZ(mc_mom.x, mc_mom.y, mc_mom.z);
 								
 				//He4 -- 1000020040
-	    		if(mc_pdg_array[imc] == 2212 && mc_genStatus_array[imc] == 1 ){ //only checking for protons here -- change as desired
+	    		if(mc_particle.getPDG() == 2212 && mc_particle.getGeneratorStatus() == 1 ){ //only checking for protons here -- change as desired
 					mctrk.RotateY(0.025);
 				
 					protonMomentum = mctrk.Mag();
@@ -328,7 +276,7 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 					
 					h_pt_squared_MC->Fill(mctrk.Perp()*mctrk.Perp());
 					
-					//if(reco_RP_px.GetSize() > 0){h_pt_RomanPots->Fill(mctrk.Perp());}//for acceptance only plot
+					//if(reco_RP.size() > 0){h_pt_RomanPots->Fill(mctrk.Perp());}//for acceptance only plot
 					final_mc_track = mctrk;					
 
 				}
@@ -336,9 +284,10 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 	    	}			
 	    	
 			//roman pots reco tracks
-			for(int iRPPart = 0; iRPPart < reco_RP_px.GetSize(); iRPPart++){
+			for(const auto& rp_particle : reco_RP){
     		
-				TVector3 prec_romanpots(reco_RP_px[iRPPart], reco_RP_py[iRPPart], reco_RP_pz[iRPPart]);	
+				const auto& rp_mom = rp_particle.getMomentum();
+				TVector3 prec_romanpots(rp_mom.x, rp_mom.y, rp_mom.z);
     		
 				h_px_RomanPots->Fill(prec_romanpots.Px());
 				h_py_RomanPots->Fill(prec_romanpots.Py());
@@ -379,24 +328,26 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 				h_RP_py_resolution_percent->Fill(final_mc_track.Py(), delPy_percent);
 				h_RP_pz_resolution_percent->Fill(final_mc_track.Pz(), delPz_percent);
 			
-				if(global_hit_RP_z[iRPPart] < 32555.0){ //only the first sensor plane
+				const auto& rp_ref = rp_particle.getReferencePoint();
+				if(rp_ref.z < 32555.0){ //only the first sensor plane
 	
-					h_rp_GLOBAL_occupancy_map->Fill(global_hit_RP_x[iRPPart], global_hit_RP_y[iRPPart]);
-					h_rp_LOCAL_occupancy_map->Fill(global_hit_RP_x[iRPPart], global_hit_RP_y[iRPPart]);
+					h_rp_GLOBAL_occupancy_map->Fill(rp_ref.x, rp_ref.y);
+					h_rp_LOCAL_occupancy_map->Fill(rp_ref.x, rp_ref.y);
 				}
 			}
 			
 			//OMD reco tracks
-            for(int iOMDPart = 0; iOMDPart < reco_OMD_px.GetSize(); iOMDPart++){
+            for(const auto& omd_particle : reco_OMD){
 
-                TVector3 prec_omd(reco_OMD_px[iOMDPart], reco_OMD_py[iOMDPart], reco_OMD_pz[iOMDPart]);
+                const auto& omd_mom = omd_particle.getMomentum();
+                TVector3 prec_omd(omd_mom.x, omd_mom.y, omd_mom.z);
 
                 h_px_OMD->Fill(prec_omd.Px());
                 h_py_OMD->Fill(prec_omd.Py());
                 h_pt_OMD->Fill(prec_omd.Perp());
                 h_pz_OMD->Fill(prec_omd.Pz());
 
-                h_omd_occupancy_map->Fill(global_hit_OMD_x[iOMDPart], global_hit_OMD_y[iOMDPart]);
+                h_omd_occupancy_map->Fill(omd_particle.getReferencePoint().x, omd_particle.getReferencePoint().y);
             }
 		
 		
@@ -405,11 +356,11 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 			double hit_y = -9999.;
 			double hit_deposited_energy = -9999.;
 			
-			for(int b0cluster = 0; b0cluster < b0_cluster_x.GetSize(); b0cluster++){
+			for(const auto& b0_cluster : b0_clusters){
 			
-				hit_x = b0_cluster_x[b0cluster];
-				hit_y = b0_cluster_y[b0cluster];
-				hit_deposited_energy = b0_cluster_energy[b0cluster]*1.246; //poor man's calibration constant, for now
+				hit_x = b0_cluster.getPosition().x;
+				hit_y = b0_cluster.getPosition().y;
+				hit_deposited_energy = b0_cluster.getEnergy()*1.246; //poor man's calibration constant, for now
 							
 				h_B0_emcal_occupancy_map->Fill(hit_x, hit_y);
 				h_B0_emcal_cluster_energy->Fill(hit_deposited_energy);
@@ -418,32 +369,33 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 
 
 			//b0 tracker hits -- for debugging or external tracking
-			for(int b0hit = 0; b0hit < b0_hits_x.GetSize(); b0hit++){
+			for(const auto& b0_hit : b0_hits){
     		
-				hit_x = b0_hits_x[b0hit];
-				hit_y = b0_hits_y[b0hit];
-				hit_deposited_energy = b0_hits_eDep[b0hit]*1e6; //convert GeV --> keV
+				hit_x = b0_hit.getPosition().x;
+				hit_y = b0_hit.getPosition().y;
+				hit_deposited_energy = b0_hit.getEdep()*1e6; //convert GeV --> keV
 				
 				h_B0_hit_energy_deposit->Fill(hit_deposited_energy);
 				
 				//if(hit_deposited_energy < 10.0){ continue; } //threshold value -- 10 keV, arbitrary for now
 								
-				B0OccupancyMap((b0_hits_cellID[b0hit] >> 8) & 0xF)->Fill(hit_x, hit_y);
+				B0OccupancyMap((b0_hit.getCellID() >> 8) & 0xF)->Fill(hit_x, hit_y);
 				
 			}
 		
 			
 			//reconstructed tracks with ACTS -- used for B0
-			//cout << "Event has " << reco_track_x.GetSize() << " reco tracks from ACTS..." << endl;
+			//cout << "Event has " << reco_tracks.size() << " reco tracks from ACTS..." << endl;
 			
-			for(int iRecoTrk = 0; iRecoTrk < reco_track_x.GetSize(); iRecoTrk++){
+			for(const auto& reco_track : reco_tracks){
     		
-				TVector3 prec_reco_tracks(reco_track_x[iRecoTrk], reco_track_y[iRecoTrk], reco_track_z[iRecoTrk]);
+				const auto& reco_track_mom = reco_track.getMomentum();
+				TVector3 prec_reco_tracks(reco_track_mom.x, reco_track_mom.y, reco_track_mom.z);
 				
 				prec_reco_tracks.RotateY(0.025); //remove crossing angle
 
 				//looking for B0 protons, only -- eta cut is cheap way to do it without associations
-				if(reco_track_PDG[iRecoTrk] != 0 || prec_reco_tracks.Eta() < 4.0){ continue; } 
+				if(reco_track.getPDG() != 0 || prec_reco_tracks.Eta() < 4.0){ continue; } 
 				
 				h_px_reco_track->Fill(prec_reco_tracks.Px());
 				h_py_reco_track->Fill(prec_reco_tracks.Py());
@@ -477,11 +429,11 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 				
 		
 				
-			h_num_forward_emcal_clusters->Fill(pECAL_cluster_x.GetSize());
+			h_num_forward_emcal_clusters->Fill(pECAL_clusters.size());
 
-			for(int iForwardECALCluster = 0; iForwardECALCluster < pECAL_cluster_x.GetSize(); iForwardECALCluster++){
+			for(const auto& pECAL_cluster : pECAL_clusters){
 
-				h_forward_emcal_occupancy_map->Fill(pECAL_cluster_x[iForwardECALCluster], pECAL_cluster_y[iForwardECALCluster]);
+				h_forward_emcal_occupancy_map->Fill(pECAL_cluster.getPosition().x, pECAL_cluster.getPosition().y);
 
 
 			}
@@ -489,8 +441,6 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 			iEvent++;
 			
 		}// event loop
-		
-		inputRootFile->Close();
 		
 	}// input file loop
 	

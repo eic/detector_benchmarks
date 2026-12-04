@@ -2,10 +2,7 @@
 #include <iostream>
 #include <string>
 
-#include <TChain.h>
 #include <TFile.h>
-#include <TTreeReader.h>
-#include <TTreeReaderArray.h>
 #include <TH1D.h>
 #include <TH2D.h>
 #include <Math/Vector3D.h>
@@ -19,6 +16,15 @@
 #include "fmt/core.h"
 
 #include "nlohmann/json.hpp"
+
+#include <podio/Reader.h>
+#include <edm4hep/MCParticleCollection.h>
+#include <edm4eic/ReconstructedParticleCollection.h>
+#include <edm4eic/VertexCollection.h>
+
+R__LOAD_LIBRARY(podioIO)
+R__LOAD_LIBRARY(edm4hep)
+R__LOAD_LIBRARY(edm4eic)
 
 void vtx_dis_analysis(const std::string& config_name)
 {
@@ -52,44 +58,10 @@ void vtx_dis_analysis(const std::string& config_name)
 
     //--------------------------------------------------------------------------------------------------------------------------------------------
  
-    // Set up input file chain
-    TChain *mychain = new TChain("events");
-    mychain->Add(rec_file.c_str());
-
-    //--------------------------------------------------------------------------------------------------------------------------------------------
-
-    // TTreeReader
-    TTreeReader tree_reader(mychain);
-  
-    // Reco Vertex
-    TTreeReaderArray<int> recoVtxType = {tree_reader, "CentralTrackVertices.type"};
-    TTreeReaderArray<float> recoVtxX = {tree_reader, "CentralTrackVertices.position.x"};
-    TTreeReaderArray<float> recoVtxY = {tree_reader, "CentralTrackVertices.position.y"};
-    TTreeReaderArray<float> recoVtxZ = {tree_reader, "CentralTrackVertices.position.z"};
-  
-    TTreeReaderArray<unsigned int> assoPartBegin = {tree_reader, "CentralTrackVertices.associatedParticles_begin"};
-    TTreeReaderArray<unsigned int> assoPartEnd = {tree_reader, "CentralTrackVertices.associatedParticles_end"};
-    TTreeReaderArray<int> assoPartIndex = {tree_reader, "_CentralTrackVertices_associatedParticles.index"};
-
-    // MC
-    TTreeReaderArray<int> mcGenStat = {tree_reader, "MCParticles.generatorStatus"};
-    TTreeReaderArray<int> mcPDG = {tree_reader, "MCParticles.PDG"};
-    TTreeReaderArray<float> mcCharge = {tree_reader, "MCParticles.charge"};
-    TTreeReaderArray<double> mcMomX = {tree_reader, "MCParticles.momentum.x"};
-    TTreeReaderArray<double> mcMomY = {tree_reader, "MCParticles.momentum.y"};
-    TTreeReaderArray<double> mcMomZ = {tree_reader, "MCParticles.momentum.z"};
-
-    TTreeReaderArray<double> mcVtxX = {tree_reader, "MCParticles.vertex.x"};
-    TTreeReaderArray<double> mcVtxY = {tree_reader, "MCParticles.vertex.y"};
-    TTreeReaderArray<double> mcVtxZ = {tree_reader, "MCParticles.vertex.z"};
-
-    TTreeReaderArray<unsigned int> mcParentBegin = {tree_reader, "MCParticles.parents_begin"};
-    TTreeReaderArray<unsigned int> mcParentEnd = {tree_reader, "MCParticles.parents_end"};
-    TTreeReaderArray<int> mcParentIndex = {tree_reader, "_MCParticles_parents.index"};
-
-    // Reco
-    TTreeReaderArray<int> recoType = {tree_reader, "ReconstructedChargedParticles.type"};
-
+    // Set up input file reader (TTree or RNTuple)
+    auto reader = podio::makeReader(rec_file);
+    const auto n_events = reader.getEvents();
+    ofile->cd(); // opening the input changes gDirectory; keep histograms in the output file
 
     //-------------------------------------------------------------------------------------------------------------------------------------------- 
     // Define Histograms
@@ -191,12 +163,17 @@ void vtx_dis_analysis(const std::string& config_name)
     int counter(0);
 
     //Loop over events
-    std::cout<<"Analyzing "<<mychain->GetEntries()<<" events!"<<std::endl;
-    while (tree_reader.Next()) {
+    std::cout<<"Analyzing "<<n_events<<" events!"<<std::endl;
+    for (size_t ievent = 0; ievent < n_events; ievent++) {
 
 	    if(counter%100==0) std::cout<<"Analyzing event "<<counter<<std::endl;
 	    
 	    counter++;
+
+	    const auto event = reader.readEvent(ievent);
+	    const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
+	    const auto& reco_vertices = event.get<edm4eic::VertexCollection>("CentralTrackVertices");
+	    const auto& reco_particles = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedChargedParticles");
 
     	//////////////////////////////////////////////////////////////////////////
     	////////////////////////  Analyze MC Tracks  /////////////////////////
@@ -204,25 +181,23 @@ void vtx_dis_analysis(const std::string& config_name)
     
     	//Finding MC vertex using scattered electron
     	TVector3 mcEvtVtx(-999., -999., -999.);    
-    	for(unsigned int i=0; i<mcGenStat.GetSize(); i++)
+    	for(const auto& mcp : mcparticles)
     	{
-		if(mcGenStat[i] != 1) continue;
-		if(mcPDG[i] != 11) continue;
+		if(mcp.getGeneratorStatus() != 1) continue;
+		if(mcp.getPDG() != 11) continue;
 
 		bool scatEfound = false;
-		// mcParentBegin and mcParentEnd specify the entries from _MCParticles_parents.index 
-		// _MCParticles_parents.index stores the MCParticle index
-		for(unsigned int j=mcParentBegin[i]; j<mcParentEnd[i]; j++)
+		for(const auto& parent : mcp.getParents())
 		{
-          	int parentPDG = mcPDG[mcParentIndex[j]];
+          	int parentPDG = parent.getPDG();
           	if(parentPDG == 11) scatEfound = true;
         	}
        
 		if(scatEfound == false) continue;
 		//Scattered electron found
-		double vtx_mc_x =  mcVtxX[i];
-		double vtx_mc_y =  mcVtxY[i];
-		double vtx_mc_z =  mcVtxZ[i];
+		double vtx_mc_x =  mcp.getVertex().x;
+		double vtx_mc_y =  mcp.getVertex().y;
+		double vtx_mc_z =  mcp.getVertex().z;
 		mcEvtVtx = TVector3(vtx_mc_x, vtx_mc_y, vtx_mc_z);
     	}
     	genVtxYvsXHist->Fill(mcEvtVtx.x(), mcEvtVtx.y());
@@ -231,16 +206,16 @@ void vtx_dis_analysis(const std::string& config_name)
     
     	//Filtering MC Tracks
     	int numMCTracks=0;
-    	for(unsigned int i=0; i<mcGenStat.GetSize(); i++)
+    	for(const auto& mcp : mcparticles)
     	{
-		if(mcGenStat[i] != 1) continue;
-		if(mcCharge[i] == 0) continue;
+		if(mcp.getGeneratorStatus() != 1) continue;
+		if(mcp.getCharge() == 0) continue;
 	
-		TVector3 mcPartVtx(mcVtxX[i], mcVtxY[i], mcVtxZ[i]);
+		TVector3 mcPartVtx(mcp.getVertex().x, mcp.getVertex().y, mcp.getVertex().z);
 		TVector3 vtx_diff = mcPartVtx - mcEvtVtx;
 		if(vtx_diff.Mag() > 1e-4) continue;
 	
-		TVector3 mcPartMom(mcMomX[i], mcMomY[i], mcMomZ[i]);
+		TVector3 mcPartMom(mcp.getMomentum().x, mcp.getMomentum().y, mcp.getMomentum().z);
 		if(fabs(mcPartMom.Eta()) > 3.5) continue;
 	
 		numMCTracks++;
@@ -251,18 +226,19 @@ void vtx_dis_analysis(const std::string& config_name)
     	//////////////////////  Analyze Reconstructed Tracks  //////////////////////
     	//////////////////////////////////////////////////////////////////////////
 
-    	numRecoTracksHist->Fill(recoType.GetSize());
+    	numRecoTracksHist->Fill(reco_particles.size());
 	  
     	//Finding Reconstructed Vertex and Vertexing Efficiency
     	int nVtx=0;
     	float diff=999.;
     	int nAssoPart=0;
     	TVector3 recoEvtVtx(-999., -999., -999.);    
-    	for(unsigned int i=0; i<recoVtxType.GetSize(); i++)
+    	for(const auto& reco_vertex : reco_vertices)
     	{
 		nVtx++;
 	
-		TVector3 recoVtx(recoVtxX[i], recoVtxY[i], recoVtxZ[i]);
+		const auto& pos = reco_vertex.getPosition();
+		TVector3 recoVtx(pos.x, pos.y, pos.z);
 	
 		//Finding the reconstructed vertex closer to the MC vertex
 		TVector3 vtx_diff = recoVtx - mcEvtVtx;
@@ -271,10 +247,7 @@ void vtx_dis_analysis(const std::string& config_name)
 	    	diff = vtx_diff.Mag();
 	    	recoEvtVtx = recoVtx;
 	    
-	    	for(unsigned int j=assoPartBegin[i]; j<assoPartEnd[i]; j++)
-	    	{
-              	nAssoPart = j;
-            	}
+	    	nAssoPart = reco_vertex.getAssociatedParticles().size();
 		}
     	}
     
@@ -293,7 +266,7 @@ void vtx_dis_analysis(const std::string& config_name)
     	
     	if(nVtx !=0) {
     	numGenTrkswithVtxHist->Fill(numMCTracks);
-    	numRecoTrkswithVtxHist->Fill(recoType.GetSize());
+    	numRecoTrkswithVtxHist->Fill(reco_particles.size());
     	
     	recoVsMCTracksHist->Fill(numMCTracks, nAssoPart);} 
 		  

@@ -9,6 +9,17 @@
 #include "TCanvas.h"
 #include "TLegend.h"
 #include "TMath.h"
+
+#include <algorithm>
+#include <sstream>
+#include <podio/Reader.h>
+#include <edm4hep/MCParticleCollection.h>
+#include <edm4eic/TrackParametersCollection.h>
+
+R__LOAD_LIBRARY(podioIO)
+R__LOAD_LIBRARY(edm4hep)
+R__LOAD_LIBRARY(edm4eic)
+
 #define mpi 0.139  // 1.864 GeV/c^2
 
 void Tracking_Performances(TString filename="tracking_output",TString particle="pi-", double mom=0.1, Double_t pTcut = 0.15, bool truth_seeding=false, TString output_dir=".")
@@ -62,17 +73,24 @@ void Tracking_Performances(TString filename="tracking_output",TString particle="
    hpull_theta[i]->SetName(Form("hpull_theta_%1.1f_%1.1f_pmax_%1.1f",mom,eta[i],eta[i+1]));
    }
    
-   TFile* file = TFile::Open(filename.Data());
-   if (!file) {printf("file not found !!!"); return;}
-   TTreeReader myReader("events", file); // name of tree and file
-   if (debug) cout<<"Filename: "<<file->GetName()<<"\t NEvents: "<<myReader.GetEntries()<<endl;
-  
-   TTree *tree = dynamic_cast<TTree*>(file->Get("events"));
-   if (!(tree->GetBranch("CentralCKFSeededTrackParameters") || tree->GetBranch("CentralCKFTruthSeededTrackParameters"))) {
+   // Input file(s): TTree or RNTuple, whitespace-separated list and/or glob patterns
+   std::vector<std::string> filenames;
+   std::istringstream filename_stream(filename.Data());
+   for (std::string f; filename_stream >> f;) filenames.push_back(f);
+   auto reader = podio::makeReader(filenames);
+   const auto nevents = reader.getEvents();
+   if (debug) cout<<"Filename: "<<filename<<"\t NEvents: "<<nevents<<endl;
+   if (nevents == 0) {printf("no events found !!!"); return;}
+
+   const auto available = reader.readEvent(0).getAvailableCollections();
+   auto has_collection = [&](const std::string& name) {
+     return std::find(available.begin(), available.end(), name) != available.end();
+   };
+   if (!(has_collection("CentralCKFSeededTrackParameters") || has_collection("CentralCKFTruthSeededTrackParameters"))) {
      cerr << "Found neither CentralCKFSeededTrackParameters nor CentralCKFTruthSeededTrackParameters!" << endl;
      return;
    }
-   bool is_old_style = tree->GetBranch("CentralCKFSeededTrackParameters");
+   bool is_old_style = has_collection("CentralCKFSeededTrackParameters");
 
    TString dir = "";
    TString dist_dir_mom = ""; TString dist_dir_dca = "";
@@ -93,56 +111,49 @@ void Tracking_Performances(TString filename="tracking_output",TString particle="
       }
    }
 
-   // MC and Reco information 
-   TTreeReaderArray<Float_t> charge(myReader, "MCParticles.charge"); 
-   TTreeReaderArray<Double_t> vx_mc(myReader, "MCParticles.vertex.x"); 
-   TTreeReaderArray<Double_t> vy_mc(myReader, "MCParticles.vertex.y"); 
-   TTreeReaderArray<Double_t> vz_mc(myReader, "MCParticles.vertex.z"); 
-   TTreeReaderArray<Double_t> px_mc(myReader, "MCParticles.momentum.x"); 
-   TTreeReaderArray<Double_t> py_mc(myReader, "MCParticles.momentum.y"); 
-   TTreeReaderArray<Double_t> pz_mc(myReader, "MCParticles.momentum.z"); 
-   TTreeReaderArray<Int_t> status(myReader, "MCParticles.generatorStatus"); 
-   TTreeReaderArray<Int_t> pdg(myReader, "MCParticles.PDG"); 
-   TTreeReaderArray<Int_t> match_flag(myReader, Form("CentralCKF%sTrackParameters.type",tag.Data()));
-   TTreeReaderArray<Float_t> d0xy(myReader, Form("CentralCKF%sTrackParameters.loc.a",tag.Data()));
-   TTreeReaderArray<Float_t> d0z(myReader, Form("CentralCKF%sTrackParameters.loc.b",tag.Data()));
-   TTreeReaderArray<Float_t> theta(myReader, Form("CentralCKF%sTrackParameters.theta",tag.Data()));
-   TTreeReaderArray<Float_t> phi(myReader, Form("CentralCKF%sTrackParameters.phi",tag.Data()));
-   TTreeReaderArray<Float_t> qoverp(myReader, Form("CentralCKF%sTrackParameters.qOverP",tag.Data()));
-   TTreeReaderArray<std::array<float, 21>> rcTrkCov(myReader, Form("CentralCKF%sTrackParameters.covariance.covariance[21]",tag.Data()));
+   const std::string track_parameters_name = Form("CentralCKF%sTrackParameters",tag.Data());
 
   int count =0;
   int matchId = 1; // Always matched track assigned the index 0 
-  while (myReader.Next()) 
+  for (size_t ievent = 0; ievent < nevents; ++ievent)
   {
-   if (match_flag.GetSize()==0) continue;  // Events with no reco tracks skip them
+   const auto event = reader.readEvent(ievent);
+   const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
+   const auto& tracks = event.get<edm4eic::TrackParametersCollection>(track_parameters_name);
+   if (tracks.size()==0) continue;  // Events with no reco tracks skip them
    for (int i = 0; i < matchId; ++i){
    
-     for (int j = 0; j < pdg.GetSize(); ++j){
+     for (size_t j = 0; j < mcparticles.size(); ++j){
      	
-      if (status[j] !=1 && pdg.GetSize()!=1) continue;
-      TVector3 mom_MC(px_mc[j],py_mc[j],pz_mc[j]); 
+      const auto mcp = mcparticles[j];
+      if (mcp.getGeneratorStatus() !=1 && mcparticles.size()!=1) continue;
+      // Track parameters are matched to MC particles by index (single-particle samples)
+      if (j >= tracks.size()) continue;
+      const auto track = tracks[j];
+      TVector3 mom_MC(mcp.getMomentum().x,mcp.getMomentum().y,mcp.getMomentum().z); 
       Double_t theta_mc = mom_MC.Theta();   
       Double_t phi_mc = mom_MC.Phi();
       Double_t ptmc = mom_MC.Pt();
       Double_t etamc = mom_MC.Eta();
      
      if (fabs(ptmc) < pTcut) continue;
-      Double_t pmc = mom_MC.Mag() / charge[j]; // 1./(q/p); similar to prec
-      Double_t prec = 1./qoverp[j]; 
+      Double_t pmc = mom_MC.Mag() / mcp.getCharge(); // 1./(q/p); similar to prec
+      Double_t prec = 1./track.getQOverP(); 
 
-      Double_t pzrec = prec*TMath::Cos(theta[j]);  Double_t pt_rec = sqrt(prec*prec-pzrec*pzrec);  
-      Double_t pzmc = pz_mc[j];  
+      Double_t pzrec = prec*TMath::Cos(track.getTheta());  Double_t pt_rec = sqrt(prec*prec-pzrec*pzrec);  
+      Double_t pzmc = mom_MC.Z();  
       
      // Double_t etamc = -1.0*TMath::Log(TMath::Tan((TMath::ACos(pzmc/fabs(pmc)))/2));
       Double_t p_resol = (prec-pmc)/pmc;
       // Accessing the pull distributions 
-      std::array<float, 21>& cov = rcTrkCov.At(j); // access covariance
+      const auto& cov = track.getCovariance().covariance; // access covariance
+      const float d0xy = track.getLoc().a;
+      const float d0z = track.getLoc().b;
       Double_t pull_invmom = (fabs(1./prec)-fabs(1./pmc))/sqrt(cov[14]); // cov[14] = sigma_1/p^2 
-      Double_t pull_dcaxy = d0xy[j]/sqrt(cov[0]); // cov[0] = sigma_l0^2 
-      Double_t pull_dcaz = d0z[j]/sqrt(cov[2]);  // cov[2] = sigma_l1^2 
-      Double_t pull_phi = (phi[j]-phi_mc)/sqrt(cov[5]); // cov[5] = sigma_phi^2 
-      Double_t pull_theta = (theta[j]-theta_mc)/sqrt(cov[9]); // cov[9] = sigma_theta^2          
+      Double_t pull_dcaxy = d0xy/sqrt(cov[0]); // cov[0] = sigma_l0^2 
+      Double_t pull_dcaz = d0z/sqrt(cov[2]);  // cov[2] = sigma_l1^2 
+      Double_t pull_phi = (track.getPhi()-phi_mc)/sqrt(cov[5]); // cov[5] = sigma_phi^2 
+      Double_t pull_theta = (track.getTheta()-theta_mc)/sqrt(cov[9]); // cov[9] = sigma_theta^2          
       
       
       for (int ibin=0; ibin<nbins_eta; ++ibin){ 
@@ -155,8 +166,8 @@ void Tracking_Performances(TString filename="tracking_output",TString particle="
       hpull_theta[ibin]->Fill(pull_theta);  
       } 
       }
-      h_d0xy_3d->Fill(d0xy[j]*0.1, etamc, ptmc); // cm
-      h_d0z_3d->Fill(d0z[j]*0.1, etamc, ptmc); // cm
+      h_d0xy_3d->Fill(d0xy*0.1, etamc, ptmc); // cm
+      h_d0z_3d->Fill(d0z*0.1, etamc, ptmc); // cm
       } // Generated Tracks  
      } // Reco Tracks
        

@@ -10,6 +10,15 @@
 #include "TMath.h"
 #include "TVector3.h"
 
+#include <sstream>
+#include <podio/Reader.h>
+#include <edm4hep/MCParticleCollection.h>
+#include <edm4eic/ClusterCollection.h>
+
+R__LOAD_LIBRARY(podioIO)
+R__LOAD_LIBRARY(edm4hep)
+R__LOAD_LIBRARY(edm4eic)
+
 #define mpi 0.139  // 1.864 GeV/c^2
 
 void LFHCAL_Performance(TString filename="tracking_output",TString particle="pi-", double mom=0.1, Double_t pTcut = 0.0, TString name = "", TString output_dir=".")
@@ -43,44 +52,32 @@ void LFHCAL_Performance(TString filename="tracking_output",TString particle="pi-
    histp[i]->SetName(Form("hist_mom_%1.1f_%1.1f_pmax_%1.1f",mom,eta[i],eta[i+1]));
    }
    
-   TFile* file = TFile::Open(filename.Data());
-   if (!file) {printf("file not found !!!"); return;}
-   TTreeReader myReader("events", file); // name of tree and file
-   if (debug) cout<<"Filename: "<<file->GetName()<<"\t NEvents: "<<myReader.GetEntries()<<endl;
-  
-   // MC and Reco information 
-   TTreeReaderArray<Float_t> charge(myReader, "MCParticles.charge"); 
-   TTreeReaderArray<Double_t> vx_mc(myReader, "MCParticles.vertex.x");
-   TTreeReaderArray<Double_t> vy_mc(myReader, "MCParticles.vertex.y");
-   TTreeReaderArray<Double_t> vz_mc(myReader, "MCParticles.vertex.z");
-   TTreeReaderArray<Double_t> px_mc(myReader, "MCParticles.momentum.x");
-   TTreeReaderArray<Double_t> py_mc(myReader, "MCParticles.momentum.y");
-   TTreeReaderArray<Double_t> pz_mc(myReader, "MCParticles.momentum.z");
-   TTreeReaderArray<Int_t> status(myReader, "MCParticles.generatorStatus"); 
-   TTreeReaderArray<Int_t> pdg(myReader, "MCParticles.PDG");
-
-   TTreeReaderArray<Float_t> pe_lc(myReader, "LFHCALClusters.energy"); 
-   TTreeReaderArray<Float_t> px_lc(myReader, "LFHCALClusters.position.x"); 
-   TTreeReaderArray<Float_t> py_lc(myReader, "LFHCALClusters.position.y"); 
-   TTreeReaderArray<Float_t> pz_lc(myReader, "LFHCALClusters.position.z"); 
-   TTreeReaderArray<Float_t> pe_ec(myReader, "EcalEndcapPClusters.energy"); 
-   TTreeReaderArray<Float_t> px_ec(myReader, "EcalEndcapPClusters.position.x"); 
-   TTreeReaderArray<Float_t> py_ec(myReader, "EcalEndcapPClusters.position.y"); 
-   TTreeReaderArray<Float_t> pz_ec(myReader, "EcalEndcapPClusters.position.z"); 
+   // Input file(s): TTree or RNTuple, whitespace-separated list and/or glob patterns
+   std::vector<std::string> filenames;
+   std::istringstream filename_stream(filename.Data());
+   for (std::string f; filename_stream >> f;) filenames.push_back(f);
+   auto reader = podio::makeReader(filenames);
+   const auto nevents = reader.getEvents();
+   if (debug) cout<<"Filename: "<<filename<<"\t NEvents: "<<nevents<<endl;
 
   int count =0;
   int matchId = 1; // Always matched track assigned the index 0 
-  while (myReader.Next()) 
+  for (size_t ievent = 0; ievent < nevents; ++ievent)
     {
       std::cout << "events = " << count++ << std::endl;
-      for (int j = 0; j < pdg.GetSize(); ++j)
+      const auto event = reader.readEvent(ievent);
+      const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
+      const auto& lfhcal_clusters = event.get<edm4eic::ClusterCollection>("LFHCALClusters");
+      const auto& ecal_clusters = event.get<edm4eic::ClusterCollection>("EcalEndcapPClusters");
+      for (const auto& mcp : mcparticles)
 	{
-	  if (status[j] !=1 && pdg.GetSize()!=1) continue;
-	  Double_t pzmc = pz_mc[j];  
-	  Double_t ptmc = sqrt(px_mc[j]*px_mc[j]+py_mc[j]*py_mc[j]); 
-	  Double_t pmc = sqrt(px_mc[j]*px_mc[j]+py_mc[j]*py_mc[j]+pz_mc[j]*pz_mc[j]); // 1./(q/p); similar to prec
+	  if (mcp.getGeneratorStatus() !=1 && mcparticles.size()!=1) continue;
+	  const auto& mom_mc = mcp.getMomentum();
+	  Double_t pzmc = mom_mc.z;  
+	  Double_t ptmc = sqrt(mom_mc.x*mom_mc.x+mom_mc.y*mom_mc.y); 
+	  Double_t pmc = sqrt(mom_mc.x*mom_mc.x+mom_mc.y*mom_mc.y+mom_mc.z*mom_mc.z); // 1./(q/p); similar to prec
 	  Double_t etamc = -1.0*TMath::Log(TMath::Tan((TMath::ACos(pzmc/fabs(pmc)))/2));
-	  Double_t phimc = TMath::ATan2(py_mc[j],px_mc[j]);
+	  Double_t phimc = TMath::ATan2(mom_mc.y,mom_mc.x);
 	  std::cout << "neutron p=" << pmc << " pt=" << ptmc << std::endl;
 	  
 	  if (fabs(ptmc) < pTcut) continue;
@@ -90,11 +87,12 @@ void LFHCAL_Performance(TString filename="tracking_output",TString particle="pi-
 	  float l_pz_tot=0;
 	  float l_e_tot=0;
 
-	  std::cout << "LFHCAL nclus=" << px_lc.GetSize() << " ECAL nclus=" << pe_ec.GetSize() << std::endl;
-	  for (int jl = 0;jl<px_lc.GetSize();jl++)
+	  std::cout << "LFHCAL nclus=" << lfhcal_clusters.size() << " ECAL nclus=" << ecal_clusters.size() << std::endl;
+	  for (const auto& cluster : lfhcal_clusters)
 	    {
-	      float e = pe_lc[jl];
-	      TVector3 v(px_lc[jl],py_lc[jl],pz_lc[jl]);
+	      float e = cluster.getEnergy();
+	      const auto& pos = cluster.getPosition();
+	      TVector3 v(pos.x,pos.y,pos.z);
 	      v.Print();
 	      float eta = v.PseudoRapidity();
 	      float phi = v.Phi();
@@ -111,10 +109,11 @@ void LFHCAL_Performance(TString filename="tracking_output",TString particle="pi-
 	  float e_pz_tot=0;
 	  float e_e_tot=0;
 
-	  for (int je = 0;je<px_ec.GetSize();je++)
+	  for (const auto& cluster : ecal_clusters)
 	    {
-	      float e = pe_ec[je];
-	      TVector3 v(px_ec[je],py_ec[je],pz_ec[je]);
+	      float e = cluster.getEnergy();
+	      const auto& pos = cluster.getPosition();
+	      TVector3 v(pos.x,pos.y,pos.z);
 	      float eta = v.PseudoRapidity();
 	      float phi = v.Phi();
 	      float pt = e/cosh(eta);

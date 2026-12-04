@@ -170,6 +170,13 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 	//TH1D* h_num_forward_emcal_clusters = new TH1D("number_of_forward_EMCAL_clusters_per_event", "number_of_forward_EMCAL_clusters_per_event", 50, 0, 50);
 	
 
+	//Collections to read (only these are unpacked from file)
+	const std::vector<std::string> collections = {
+		"MCParticles", "MCParticlesHeadOnFrameNoBeamFX",
+		"ForwardRomanPotRecParticles", "ForwardOffMRecParticles",
+		"B0TrackerRecHits", "B0ECalClusters",
+		"ReconstructedTruthSeededChargedParticles", "EcalEndcapPTruthClusters"};
+
 	int fileCounter = 0;
 	int iEvent = 0;
 
@@ -195,7 +202,7 @@ void analyze_DVCS_eicrecon(TString fileList = "inputFileList.list", TString outp
 
 		for (size_t iFileEvent = 0; iFileEvent < numEvents; iFileEvent++) {
 
-			const auto event = reader->readEvent(iFileEvent);
+			const auto event = reader->readEvent(iFileEvent, collections);
 
 			//MC particles
 			const auto& mc_particles = event.get<edm4hep::MCParticleCollection>("MCParticles");

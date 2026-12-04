@@ -127,6 +127,11 @@ void trk_dis_analysis(const std::string& config_name)
     TVector3 track_vec; //Reconstructed track momentum vector
     int counter(0);
 
+    //Collections to read (only these are unpacked from file)
+    const std::vector<std::string> collections = {
+        "MCParticles", "ReconstructedChargedParticles", "ReconstructedTruthSeededChargedParticles",
+        "CentralCKFTrackLinks", "CentralCKFTruthSeededTrackLinks"};
+
     //Loop over events
     std::cout<<"Analyzing "<<n_events<<" events!"<<std::endl;
     for (size_t ievent = 0; ievent < n_events; ievent++) {
@@ -134,7 +139,7 @@ void trk_dis_analysis(const std::string& config_name)
 	    if(counter%100==0) std::cout<<"Analyzing event "<<counter<<std::endl;
 	    counter++;
 
-        const auto event = reader.readEvent(ievent);
+        const auto event = reader.readEvent(ievent, collections);
         const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
         // Reconstructed real-seeded and truth-seeded tracks (charged particles)
         const auto& rec_particles = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedChargedParticles");

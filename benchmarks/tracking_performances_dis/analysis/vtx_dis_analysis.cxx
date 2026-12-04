@@ -162,6 +162,9 @@ void vtx_dis_analysis(const std::string& config_name)
 
     int counter(0);
 
+    //Collections to read (only these are unpacked from file)
+    const std::vector<std::string> collections = {"MCParticles", "CentralTrackVertices", "ReconstructedChargedParticles"};
+
     //Loop over events
     std::cout<<"Analyzing "<<n_events<<" events!"<<std::endl;
     for (size_t ievent = 0; ievent < n_events; ievent++) {
@@ -170,7 +173,7 @@ void vtx_dis_analysis(const std::string& config_name)
 	    
 	    counter++;
 
-	    const auto event = reader.readEvent(ievent);
+	    const auto event = reader.readEvent(ievent, collections);
 	    const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
 	    const auto& reco_vertices = event.get<edm4eic::VertexCollection>("CentralTrackVertices");
 	    const auto& reco_particles = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedChargedParticles");

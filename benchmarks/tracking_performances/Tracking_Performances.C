@@ -112,12 +112,14 @@ void Tracking_Performances(TString filename="tracking_output",TString particle="
    }
 
    const std::string track_parameters_name = Form("CentralCKF%sTrackParameters",tag.Data());
+   // Collections to read (only these are unpacked from file)
+   const std::vector<std::string> collections = {"MCParticles", track_parameters_name};
 
   int count =0;
   int matchId = 1; // Always matched track assigned the index 0 
   for (size_t ievent = 0; ievent < nevents; ++ievent)
   {
-   const auto event = reader.readEvent(ievent);
+   const auto event = reader.readEvent(ievent, collections);
    const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
    const auto& tracks = event.get<edm4eic::TrackParametersCollection>(track_parameters_name);
    if (tracks.size()==0) continue;  // Events with no reco tracks skip them

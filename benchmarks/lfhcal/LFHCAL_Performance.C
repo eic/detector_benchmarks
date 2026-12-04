@@ -60,12 +60,15 @@ void LFHCAL_Performance(TString filename="tracking_output",TString particle="pi-
    const auto nevents = reader.getEvents();
    if (debug) cout<<"Filename: "<<filename<<"\t NEvents: "<<nevents<<endl;
 
+  // Collections to read (only these are unpacked from file)
+  const std::vector<std::string> collections = {"MCParticles", "LFHCALClusters", "EcalEndcapPClusters"};
+
   int count =0;
   int matchId = 1; // Always matched track assigned the index 0 
   for (size_t ievent = 0; ievent < nevents; ++ievent)
     {
       std::cout << "events = " << count++ << std::endl;
-      const auto event = reader.readEvent(ievent);
+      const auto event = reader.readEvent(ievent, collections);
       const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
       const auto& lfhcal_clusters = event.get<edm4eic::ClusterCollection>("LFHCALClusters");
       const auto& ecal_clusters = event.get<edm4eic::ClusterCollection>("EcalEndcapPClusters");

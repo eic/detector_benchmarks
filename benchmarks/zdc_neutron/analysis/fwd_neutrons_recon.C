@@ -107,13 +107,20 @@ void fwd_neutrons_recon(std::string inputfile, std::string outputfile){
     float ecal_e_tot(0);
     float hcal_e_tot(0);
     
+    //Collections to read (only these are unpacked from file)
+    const std::vector<std::string> collections = {
+       "MCParticles",
+       "EcalFarForwardZDCRawHits", "EcalFarForwardZDCRecHits", "EcalFarForwardZDCClusters",
+       "HcalFarForwardZDCRawHits", "HcalFarForwardZDCRecHits", "HcalFarForwardZDCClusters",
+       "ReconstructedHcalFarForwardZDCNeutrals"};
+
     //Loop over events
     for (size_t ievent = 0; ievent < n_events; ievent++) {
 	
 	if(counter%100==0) cout<<"Analyzing event "<<counter<<endl;
 	counter++;
 
-       const auto event = reader.readEvent(ievent);
+       const auto event = reader.readEvent(ievent, collections);
        const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
        const auto& ecal_raw_hits = event.get<edm4hep::RawCalorimeterHitCollection>("EcalFarForwardZDCRawHits");
        const auto& ecal_hits = event.get<edm4eic::CalorimeterHitCollection>("EcalFarForwardZDCRecHits");

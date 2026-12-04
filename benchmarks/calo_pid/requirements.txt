@@ -1,6 +1,6 @@
-awkward >= 2.4.0
+awkward ~= 2.9.0
 catboost
-onnx
+onnx ~= 1.17.0
 scikit-learn
-uproot >= 5.2.0
-vector
+uproot ~= 5.7.1
+vector ~= 1.8.0

@@ -17,7 +17,23 @@ except:
     pass
 
 import uproot as ur
-arrays_sim={p:ur.open(f'sim_output/femc_pi0/{config}_rec_pi0_{p}GeV.edm4eic.root:events').arrays() for p in (10, 20, 30, 40, 50, 60,70,80)}
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
+arrays_sim={p:flatten(ur.open(f'sim_output/femc_pi0/{config}_rec_pi0_{p}GeV.edm4eic.rnt.root:events').arrays()) for p in (10, 20, 30, 40, 50, 60,70,80)}
 
 for p in arrays_sim:
     array=arrays_sim[p]

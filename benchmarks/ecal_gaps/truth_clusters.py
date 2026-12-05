@@ -38,6 +38,33 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
+def is_rntuple(path):
+    """True if the "events" object in this file is an RNTuple rather than a TTree"""
+    with uproot.open(path) as f:
+        return isinstance(f["events"], uproot.models.RNTuple.Model_ROOT_3a3a_RNTuple)
+
+def rntuple_filter(filter_name):
+    """Map TTree "Coll.member" patterns to whole RNTuple collections ("Coll" alone has no members)"""
+    collections = {name.split(".")[0] for name in filter_name}
+    return sorted(collections | {f"{name}.*" for name in collections})
+
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
+
 def associated_cluster_energies(energies, rec_indices, sim_indices, particle_index):
     """Return distinct cluster energies associated with one MCParticles index.
 
@@ -58,8 +85,11 @@ def analyze(paths, subsystem):
     branches = ["MCParticles.momentum.*", f"{collection}.energy",
                 f"{association}_rec.index", f"{association}_sim.index"]
     records = []
+    if is_rntuple(paths[0]):
+        branches = rntuple_filter(branches)
     for events in uproot.iterate({p: "events" for p in paths},
                                  filter_name=branches, step_size="100 MB"):
+        events = flatten(events)
         for event in events:
             # Only this selection is particle-gun-specific. DIS callers must
             # select a scattered electron instead of assuming MCParticles[0].
@@ -92,7 +122,7 @@ def main():
     results = {}
     for energy in ["500MeV", "5GeV", "20GeV"]:
         paths = sorted(glob.glob(
-            f"sim_output/ecal_gaps/{args.detector_config}/e-/{energy}/*/*.eicrecon.edm4eic.root"))
+            f"sim_output/ecal_gaps/{args.detector_config}/e-/{energy}/*/*.eicrecon.edm4eic.rnt.root"))
         if not paths:
             raise RuntimeError(f"No reconstructed inputs for {energy}")
         for subsystem in ["EcalEndcapN", "EcalBarrel", "EcalEndcapP"]:

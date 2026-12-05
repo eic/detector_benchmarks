@@ -36,7 +36,7 @@ rule nhcal_pion_rejection_recon:
     input:
         "sim_output/nhcal_pion_rejection/sim_{DETECTOR_CONFIG}.{INDEX}.edm4hep.rnt.root"
     output:
-        "sim_output/nhcal_pion_rejection/sim_{DETECTOR_CONFIG}.{INDEX}.eicrecon.edm4hep.root"
+        "sim_output/nhcal_pion_rejection/sim_{DETECTOR_CONFIG}.{INDEX}.eicrecon.edm4hep.rnt.root"
     params:
         DETECTOR_CONFIG = lambda wildcards: wildcards.DETECTOR_CONFIG,
         EICRECON_HASH=get_spack_package_hash("eicrecon"),
@@ -46,14 +46,14 @@ rule nhcal_pion_rejection_recon:
         """
 exec env DETECTOR_CONFIG={params.DETECTOR_CONFIG} \
           eicrecon {input} \
-          -Ppodio:output_file={output} \
+          -Ppodio:output_file={output} -Ppodio:output_backend=rntuple \
 
 """
 
 rule nhcal_pion_rejection_analysis:
     input:
         recon=lambda wildcards: expand(
-            "sim_output/nhcal_pion_rejection/sim_{DETECTOR_CONFIG}.{INDEX}.eicrecon.edm4hep.root",
+            "sim_output/nhcal_pion_rejection/sim_{DETECTOR_CONFIG}.{INDEX}.eicrecon.edm4hep.rnt.root",
             DETECTOR_CONFIG=wildcards.DETECTOR_CONFIG,
             INDEX=range(int(wildcards.N)),
         ),
@@ -66,7 +66,7 @@ rule nhcal_pion_rejection_analysis:
     params:
         DETECTOR_PATH   = config["DETECTOR_PREFIX"] + "/share/epic",
         DETECTOR_CONFIG = lambda wildcards: f"{wildcards.DETECTOR_CONFIG}.xml",
-        RECON_GLOB = lambda wildcards: f"sim_output/nhcal_pion_rejection/sim_{wildcards.DETECTOR_CONFIG}.*.eicrecon.edm4hep.root",
+        RECON_GLOB = lambda wildcards: f"sim_output/nhcal_pion_rejection/sim_{wildcards.DETECTOR_CONFIG}.*.eicrecon.edm4hep.rnt.root",
     singularity: EIC_SINGULARITY_CONTAINER,
     shell:
         """

@@ -36,6 +36,33 @@ ETA_MIN = -3.5
 ETA_MAX = -2.0
 
 
+def is_rntuple(path):
+    """True if the "events" object in this file is an RNTuple rather than a TTree"""
+    with uproot.open(path) as f:
+        return isinstance(f["events"], uproot.models.RNTuple.Model_ROOT_3a3a_RNTuple)
+
+def rntuple_filter(filter_name):
+    """Map TTree "Coll.member" patterns to whole RNTuple collections ("Coll" alone has no members)"""
+    collections = {name.split(".")[0] for name in filter_name}
+    return sorted(collections | {f"{name}.*" for name in collections})
+
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
+
 def read_file_list(path):
     paths = [
         line.strip()
@@ -127,11 +154,14 @@ def analyze(paths, sample_type, match_radius_mm):
     if sample_type == "dis":
         fields.append("MCScatteredElectrons_objIdx.index")
 
+    if is_rntuple(str(paths[0])):
+        fields = rntuple_filter(fields)
     for events in uproot.iterate(
         {str(path): "events" for path in paths},
         filter_name=fields,
         step_size="100 MB",
     ):
+        events = flatten(events)
         for event in events:
             counts["events"] += 1
             particle_index, eta, n_candidates, n_accepted = reference_electron(

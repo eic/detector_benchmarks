@@ -70,15 +70,44 @@ import functools
 axis_eta = bh.axis.Regular(200, -4, 4)
 axis_eta_coarse = bh.axis.Regular(100, -4, 4)
 
+def is_rntuple(path):
+    """True if the "events" object in this file is an RNTuple rather than a TTree"""
+    with uproot.open(path) as f:
+        return isinstance(f["events"], uproot.models.RNTuple.Model_ROOT_3a3a_RNTuple)
+
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
+# FIXME: uproot < 5.7.8 cannot project RNTuple columns in uproot.dask (scikit-hep/uproot5#1783, #1785),
+# so RNTuple inputs are read eagerly and wrapped for the dask-based analysis below.
+def read_events(files, **kwargs):
+    if is_rntuple(next(iter(files))):
+        events = flatten(uproot.concatenate(files, filter_name=filter_name))
+        return dak.from_awkward(events, npartitions=len(files))
+    return uproot.dask(files, filter_name=filter_name, **kwargs)
+
 @functools.cache
 def get_events(particle="e-", energy="20GeV", num_files=1):
-    events = uproot.dask(
+    events = read_events(
         {}
-        | {f"sim_output/ecal_gaps/{DETECTOR_CONFIG}/{particle}/{energy}/3to50deg/{particle}_{energy}_3to50deg.{INDEX:04d}.eicrecon.edm4eic.root": "events" for INDEX in range(num_files)}
-        | {f"sim_output/ecal_gaps/{DETECTOR_CONFIG}/{particle}/{energy}/45to135deg/{particle}_{energy}_45to135deg.{INDEX:04d}.eicrecon.edm4eic.root": "events" for INDEX in range(num_files)}
-        | {f"sim_output/ecal_gaps/{DETECTOR_CONFIG}/{particle}/{energy}/130to177deg/{particle}_{energy}_130to177deg.{INDEX:04d}.eicrecon.edm4eic.root": "events" for INDEX in range(num_files)}
+        | {f"sim_output/ecal_gaps/{DETECTOR_CONFIG}/{particle}/{energy}/3to50deg/{particle}_{energy}_3to50deg.{INDEX:04d}.eicrecon.edm4eic.rnt.root": "events" for INDEX in range(num_files)}
+        | {f"sim_output/ecal_gaps/{DETECTOR_CONFIG}/{particle}/{energy}/45to135deg/{particle}_{energy}_45to135deg.{INDEX:04d}.eicrecon.edm4eic.rnt.root": "events" for INDEX in range(num_files)}
+        | {f"sim_output/ecal_gaps/{DETECTOR_CONFIG}/{particle}/{energy}/130to177deg/{particle}_{energy}_130to177deg.{INDEX:04d}.eicrecon.edm4eic.rnt.root": "events" for INDEX in range(num_files)}
         ,
-        filter_name=filter_name, open_files=False, steps_per_file=1,
+        open_files=False, steps_per_file=1,
     )
 
     pt = np.hypot(events["MCParticles.momentum.x"][:,0], events["MCParticles.momentum.y"][:,0])

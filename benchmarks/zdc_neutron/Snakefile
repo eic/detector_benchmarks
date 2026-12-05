@@ -48,7 +48,7 @@ rule zdc_neutron_reco:
         sim="sim_output/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons.edm4hep.rnt.root",
         warmup="warmup.edm4hep.root",
     output:
-        "sim_output/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons.edm4eic.root",
+        "sim_output/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons.edm4eic.rnt.root",
     params:
         EICRECON_HASH=get_spack_package_hash("eicrecon"),
     cache: True
@@ -57,7 +57,7 @@ rule zdc_neutron_reco:
         """
 set -m # monitor mode to prevent lingering processes
 exec env DETECTOR_CONFIG={wildcards.DETECTOR_CONFIG} \
-  eicrecon {input.sim} -Ppodio:output_file={output} \
+  eicrecon {input.sim} -Ppodio:output_file={output} -Ppodio:output_backend=rntuple \
   -Ppodio:output_collections=MCParticles,EcalFarForwardZDCRawHits,EcalFarForwardZDCRecHits,EcalFarForwardZDCClusters,HcalFarForwardZDCRawHits,HcalFarForwardZDCRecHits,HcalFarForwardZDCClusters,ReconstructedHcalFarForwardZDCNeutrals
 """
 
@@ -68,7 +68,7 @@ rule zdc_neutron_analyses:
         geant_script = workflow.source_path("analysis/fwd_neutrons_geant.C"),
         data_geant = "sim_output/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons.edm4hep.rnt.root",
         recon_script = workflow.source_path("analysis/fwd_neutrons_recon.C"),
-        data_recon = "sim_output/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons.edm4eic.root",
+        data_recon = "sim_output/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons.edm4eic.rnt.root",
     output:
         geant_analysis_out = "results/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons_geant.pdf",
         recon_analysis_out = "results/zdc_neutron/{DETECTOR_CONFIG}/fwd_neutrons_recon.pdf",

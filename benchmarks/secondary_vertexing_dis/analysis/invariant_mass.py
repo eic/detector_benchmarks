@@ -1,10 +1,45 @@
 #!/usr/bin/env python3
 
+import awkward as ak
 import uproot
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 import argparse
+
+
+def is_rntuple(path):
+    """True if the "events" object in this file is an RNTuple rather than a TTree"""
+    with uproot.open(path) as f:
+        return isinstance(f["events"], uproot.models.RNTuple.Model_ROOT_3a3a_RNTuple)
+
+def rntuple_filter(filter_name):
+    """Map TTree "Coll.member" patterns to whole RNTuple collections ("Coll" alone has no members)"""
+    collections = {name.split(".")[0] for name in filter_name}
+    return sorted(collections | {f"{name}.*" for name in collections})
+
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
+def read_events(path, branches):
+    """Read "Coll.member" branches from a TTree or RNTuple, returned as flat fields"""
+    filter_name = rntuple_filter(branches) if is_rntuple(path) else branches
+    with uproot.open(path) as f:
+        return flatten(f["events"].arrays(filter_name=filter_name))
+
 
 def main():
     parser = argparse.ArgumentParser(description='Analyze invariant mass from secondary vertex data')
@@ -34,25 +69,27 @@ def main():
     
     for input_file in args.input:
         print(f"  Loading {input_file}...")
-        file = uproot.open(input_file)
-        tree = file['events']
-        
         # Load data from this file
-        vertices_collection = args.vertices_collection
-        all_sec_x_raw.extend(tree[f'{vertices_collection}/{vertices_collection}.position.x'].array())
-        all_sec_y_raw.extend(tree[f'{vertices_collection}/{vertices_collection}.position.y'].array())
-        all_sec_z_raw.extend(tree[f'{vertices_collection}/{vertices_collection}.position.z'].array())
-        all_sec_chi2_raw.extend(tree[f'{vertices_collection}/{vertices_collection}.chi2'].array())
-        all_sec_ndf_raw.extend(tree[f'{vertices_collection}/{vertices_collection}.ndf'].array())
-        all_px_raw.extend(tree['ReconstructedChargedParticles/ReconstructedChargedParticles.momentum.x'].array())
-        all_py_raw.extend(tree['ReconstructedChargedParticles/ReconstructedChargedParticles.momentum.y'].array())
-        all_pz_raw.extend(tree['ReconstructedChargedParticles/ReconstructedChargedParticles.momentum.z'].array())
-        all_energy_raw.extend(tree['ReconstructedChargedParticles/ReconstructedChargedParticles.energy'].array())
-        all_assoc_begin.extend(tree[f'{vertices_collection}/{vertices_collection}.associatedParticles_begin'].array())
-        all_assoc_end.extend(tree[f'{vertices_collection}/{vertices_collection}.associatedParticles_end'].array())
-        all_assoc_indices.extend(tree[f'_{vertices_collection}_associatedParticles/_{vertices_collection}_associatedParticles.index'].array())
-        
-        file.close()
+        V = args.vertices_collection
+        R = 'ReconstructedChargedParticles'
+        events = read_events(input_file, [
+            f'{V}.position.x', f'{V}.position.y', f'{V}.position.z', f'{V}.chi2', f'{V}.ndf',
+            f'{V}.associatedParticles_begin', f'{V}.associatedParticles_end',
+            f'_{V}_associatedParticles.index',
+            f'{R}.momentum.x', f'{R}.momentum.y', f'{R}.momentum.z', f'{R}.energy',
+        ])
+        all_sec_x_raw.extend(events[f'{V}.position.x'])
+        all_sec_y_raw.extend(events[f'{V}.position.y'])
+        all_sec_z_raw.extend(events[f'{V}.position.z'])
+        all_sec_chi2_raw.extend(events[f'{V}.chi2'])
+        all_sec_ndf_raw.extend(events[f'{V}.ndf'])
+        all_px_raw.extend(events[f'{R}.momentum.x'])
+        all_py_raw.extend(events[f'{R}.momentum.y'])
+        all_pz_raw.extend(events[f'{R}.momentum.z'])
+        all_energy_raw.extend(events[f'{R}.energy'])
+        all_assoc_begin.extend(events[f'{V}.associatedParticles_begin'])
+        all_assoc_end.extend(events[f'{V}.associatedParticles_end'])
+        all_assoc_indices.extend(events[f'_{V}_associatedParticles.index'])
     
     print(f"Loaded data from {len(all_sec_x_raw)} events")
 

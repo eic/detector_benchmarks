@@ -80,8 +80,39 @@ def readlist(path):
         paths = [line.rstrip() for line in fp.readlines()]
     return paths
 
-e = filter_pointing(uproot.concatenate({filename: "events" for filename in readlist(INPUT_ELECTRONS)}, filter_name=["MCParticles.*", "*EcalEndcapN*"]))
-pi = filter_pointing(uproot.concatenate({filename: "events" for filename in readlist(INPUT_PIONS)}, filter_name=["MCParticles.*", "*EcalEndcapN*"]))
+def is_rntuple(path):
+    """True if the "events" object in this file is an RNTuple rather than a TTree"""
+    with uproot.open(path) as f:
+        return isinstance(f["events"], uproot.models.RNTuple.Model_ROOT_3a3a_RNTuple)
+
+def rntuple_filter(filter_name):
+    """Map TTree "Coll.member" patterns to whole RNTuple collections ("Coll" alone has no members)"""
+    collections = {name.split(".")[0] for name in filter_name}
+    return sorted(collections | {f"{name}.*" for name in collections})
+
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
+def read_events(paths, filter_name):
+    if is_rntuple(paths[0]):
+        filter_name = rntuple_filter(filter_name)
+    return flatten(uproot.concatenate({filename: "events" for filename in paths}, filter_name=filter_name))
+
+e = filter_pointing(read_events(readlist(INPUT_ELECTRONS), ["MCParticles.*", "*EcalEndcapN*"]))
+pi = filter_pointing(read_events(readlist(INPUT_PIONS), ["MCParticles.*", "*EcalEndcapN*"]))
 
 e_train = e[:len(pi)//2]
 pi_train = pi[:len(pi)//2]

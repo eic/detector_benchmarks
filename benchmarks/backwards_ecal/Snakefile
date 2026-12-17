@@ -59,9 +59,9 @@ rule backwards_ecal_recon:
         sim="sim_output/backwards_ecal/{DETECTOR_CONFIG}/{PARTICLE}/{ENERGY}/{PHASE_SPACE}/{PARTICLE}_{ENERGY}_{PHASE_SPACE}.{INDEX}.edm4hep.rnt.root",
         warmup="warmup.edm4hep.root",
     output:
-        "sim_output/backwards_ecal/{DETECTOR_CONFIG}/{PARTICLE}/{ENERGY}/{PHASE_SPACE}/{PARTICLE}_{ENERGY}_{PHASE_SPACE}.{INDEX}.eicrecon.edm4eic.root",
+        "sim_output/backwards_ecal/{DETECTOR_CONFIG}/{PARTICLE}/{ENERGY}/{PHASE_SPACE}/{PARTICLE}_{ENERGY}_{PHASE_SPACE}.{INDEX}.eicrecon.edm4eic.rnt.root",
     log:
-        "logs/sim_output/backwards_ecal/{DETECTOR_CONFIG}/{PARTICLE}/{ENERGY}/{PHASE_SPACE}/{PARTICLE}_{ENERGY}_{PHASE_SPACE}.{INDEX}.eicrecon.edm4eic.root.log",
+        "logs/sim_output/backwards_ecal/{DETECTOR_CONFIG}/{PARTICLE}/{ENERGY}/{PHASE_SPACE}/{PARTICLE}_{ENERGY}_{PHASE_SPACE}.{INDEX}.eicrecon.edm4eic.rnt.root.log",
     wildcard_constraints:
         INDEX=r"\d{4}",
     params:
@@ -72,7 +72,7 @@ rule backwards_ecal_recon:
     shell: """
 set -m # monitor mode to prevent lingering processes
 exec env DETECTOR_CONFIG={params.DETECTOR_CONFIG} \
-  eicrecon {input.sim} -Ppodio:output_file={output} \
+  eicrecon {input.sim} -Ppodio:output_file={output} -Ppodio:output_backend=rntuple \
   -Ppodio:output_collections=MCParticles,EcalEndcapNRecHits,EcalEndcapNClusters,EcalEndcapNTruthClusters,EcalEndcapNTruthClusterAssociations | tee {log}
 """
 
@@ -83,9 +83,9 @@ rule backwards_ecal_dis_recon:
         sim="sim_output/tracking_performances_dis/{DETECTOR_CONFIG}/pythia8NCDIS_{EBEAM}x{PBEAM}_minQ2={MINQ2}_beamEffects_xAngle=-0.025_hiDiv_{INDEX}.edm4hep.rnt.root",
         warmup="warmup.edm4hep.root",
     output:
-        "sim_output/backwards_ecal_dis/{DETECTOR_CONFIG}/pythia8NCDIS_{EBEAM}x{PBEAM}_minQ2={MINQ2}_beamEffects_xAngle=-0.025_hiDiv_{INDEX}.edm4eic.root",
+        "sim_output/backwards_ecal_dis/{DETECTOR_CONFIG}/pythia8NCDIS_{EBEAM}x{PBEAM}_minQ2={MINQ2}_beamEffects_xAngle=-0.025_hiDiv_{INDEX}.edm4eic.rnt.root",
     log:
-        "logs/sim_output/backwards_ecal_dis/{DETECTOR_CONFIG}/pythia8NCDIS_{EBEAM}x{PBEAM}_minQ2={MINQ2}_beamEffects_xAngle=-0.025_hiDiv_{INDEX}.edm4eic.root.log",
+        "logs/sim_output/backwards_ecal_dis/{DETECTOR_CONFIG}/pythia8NCDIS_{EBEAM}x{PBEAM}_minQ2={MINQ2}_beamEffects_xAngle=-0.025_hiDiv_{INDEX}.edm4eic.rnt.root.log",
     wildcard_constraints:
         EBEAM=r"\d+",
         PBEAM=r"\d+",
@@ -101,7 +101,7 @@ rule backwards_ecal_dis_recon:
 set -m # monitor mode to prevent lingering processes
 set -o pipefail
 exec env DETECTOR_CONFIG={params.DETECTOR_CONFIG} \
-  eicrecon {input.sim} -Ppodio:output_file={output} \
+  eicrecon {input.sim} -Ppodio:output_file={output} -Ppodio:output_backend=rntuple \
   -Ppodio:output_collections=MCParticles,MCScatteredElectrons,EcalEndcapNClusters,EcalEndcapNTruthClusters,EcalEndcapNTruthClusterAssociations \
   | tee {log}
 """
@@ -110,7 +110,7 @@ exec env DETECTOR_CONFIG={params.DETECTOR_CONFIG} \
 rule backwards_ecal_dis_local_sim_list:
     input:
         expand(
-            "sim_output/backwards_ecal_dis/{{DETECTOR_CONFIG}}/pythia8NCDIS_{{EBEAM}}x{{PBEAM}}_minQ2={{MINQ2}}_beamEffects_xAngle=-0.025_hiDiv_{INDEX}.edm4eic.root",
+            "sim_output/backwards_ecal_dis/{{DETECTOR_CONFIG}}/pythia8NCDIS_{{EBEAM}}x{{PBEAM}}_minQ2={{MINQ2}}_beamEffects_xAngle=-0.025_hiDiv_{INDEX}.edm4eic.rnt.root",
             INDEX=range(1, 6),
         ),
     output:
@@ -123,7 +123,7 @@ rule backwards_ecal_dis_local_sim_list:
 rule backwards_ecal_local_sim_list:
     input:
         expand(
-            "sim_output/backwards_ecal/{{DETECTOR_CONFIG}}/{{PARTICLE}}/{{ENERGY}}/{{PHASE_SPACE}}/{{PARTICLE}}_{{ENERGY}}_{{PHASE_SPACE}}.{INDEX:04d}.eicrecon.edm4eic.root",
+            "sim_output/backwards_ecal/{{DETECTOR_CONFIG}}/{{PARTICLE}}/{{ENERGY}}/{{PHASE_SPACE}}/{{PARTICLE}}_{{ENERGY}}_{{PHASE_SPACE}}.{INDEX:04d}.eicrecon.edm4eic.rnt.root",
             INDEX=range(20),
         ),
     output:

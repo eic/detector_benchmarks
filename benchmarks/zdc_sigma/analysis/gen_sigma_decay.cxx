@@ -12,6 +12,7 @@
 #include <iostream>
 #include <random>
 #include <TMath.h>
+#include <TSystem.h>
 
 using namespace HepMC3;
 
@@ -299,6 +300,10 @@ void gen_sigma_decay(int n_events = 100000, UInt_t seed = 0, char* out_fname = "
     evt.clear();
   }
   hepmc_output.close();
+  if (hepmc_output.failed()) {
+    std::cerr << "ERROR: failed writing " << out_fname << " (disk full?)" << std::endl;
+    gSystem->Exit(1);
+  }
 
   std::cout << "Events parsed and written: " << accepted_events << std::endl;
 }

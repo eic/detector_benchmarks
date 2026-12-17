@@ -7,6 +7,7 @@
 #include "HepMC3/Print.h"
 #include "HepMC3/ReaderAscii.h"
 #include "HepMC3/WriterAscii.h"
+#include <TSystem.h>
 
 #include <cmath>
 #include <iostream>
@@ -79,5 +80,9 @@ void emcal_barrel_pions(int n_events = 1e6, double e_start = 0.0, double e_end =
     evt.clear();
   }
   hepmc_output.close();
+  if (hepmc_output.failed()) {
+    std::cerr << "ERROR: failed writing " << out_fname << " (disk full?)" << std::endl;
+    gSystem->Exit(1);
+  }
   std::cout << "Events parsed and written: " << events_parsed << std::endl;
 }

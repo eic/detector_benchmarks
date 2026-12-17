@@ -1,6 +1,7 @@
 #include "HepMC3/GenEvent.h"
 #include "HepMC3/ReaderAscii.h"
 #include "HepMC3/WriterAscii.h"
+#include <TSystem.h>
 #include "HepMC3/Print.h"
 
 #include "TRandom3.h"
@@ -98,5 +99,9 @@ void gen_forward_neutrons(int n_events = 10000, UInt_t seed = 0, const char* out
     evt.clear();
   }
   hepmc_output.close();
+  if (hepmc_output.failed()) {
+    std::cerr << "ERROR: failed writing " << out_fname << " (disk full?)" << std::endl;
+    gSystem->Exit(1);
+  }
   std::cout << "Events parsed and written: " << events_parsed << std::endl;
 }

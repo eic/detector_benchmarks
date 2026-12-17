@@ -246,6 +246,10 @@ int main(int argc, char* argv[]) {
 	histFile->Close();
 	treeFile->Close();
 	hepmcWriter.close();
+	if (hepmcWriter.failed()) {
+		cerr << "ERROR: failed writing " << outfile << ".hepmc3 (disk full?)" << endl;
+		return 1;
+	}
 
     cout << "Finish!" << endl;
     

@@ -10,7 +10,17 @@ rule zdc_sigma_generate:
     singularity: EIC_SINGULARITY_CONTAINER,
     shell:
         """
-root -l -b -q '{input.script}({params.N_EVENTS},{params.SEED},"{output.GEN_FILE}",{params.P},{params.P})'
+set -euo pipefail
+root -l -b -q '{input.script}({params.N_EVENTS},{params.SEED},"{output.GEN_FILE}.tmp",{params.P},{params.P})'
+# Validate before publishing: a truncated file (e.g. ENOSPC) must not reach the cached simulation step,
+# whose cache key depends on this rule's code and params, not on the file content.
+NEV=$(grep -c '^E ' {output.GEN_FILE}.tmp || true)
+if [ "$NEV" -ne {params.N_EVENTS} ] || ! tail -n 2 {output.GEN_FILE}.tmp | grep -qx 'HepMC::Asciiv3-END_EVENT_LISTING'; then
+  echo "ERROR: {output.GEN_FILE}.tmp has $NEV/{params.N_EVENTS} events or is missing the HepMC3 footer" >&2
+  rm -f {output.GEN_FILE}.tmp
+  exit 1
+fi
+mv {output.GEN_FILE}.tmp {output.GEN_FILE}
 """
 
 rule zdc_sigma_simulate:

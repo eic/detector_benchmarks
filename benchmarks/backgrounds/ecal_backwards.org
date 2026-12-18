@@ -240,10 +240,10 @@ for collection_name in ["EcalEndcapNHits", "EcalEndcapPHits"]:
     for dataset_ix, (label, ds) in enumerate(datasets.items()):
         events = ds["events"]
 
-        energy_sums = ak.sum(field(events, f"{collection_name}.energy").head(10000), axis=1)
+        energy_sums = ak.sum(field(events, f"{collection_name}.energy")[:10000].compute(), axis=1)
         event_id = ak.argmax(energy_sums)
-        xs = field(events, f"{collection_name}.position.x").head(event_id + 1)[event_id].to_numpy()
-        ys = field(events, f"{collection_name}.position.y").head(event_id + 1)[event_id].to_numpy()
+        xs = field(events, f"{collection_name}.position.x")[event_id:event_id + 1].compute()[0].to_numpy()
+        ys = field(events, f"{collection_name}.position.y")[event_id:event_id + 1].compute()[0].to_numpy()
 
         bin_widths = [None, None]
         for ix, vals in enumerate([xs, ys]):
@@ -261,7 +261,7 @@ for collection_name in ["EcalEndcapNHits", "EcalEndcapPHits"]:
         plt.hist2d(
             xs,
             ys,
-            weights=field(events, f"{collection_name}.energy").head(event_id + 1)[event_id].to_numpy(),
+            weights=field(events, f"{collection_name}.energy")[event_id:event_id + 1].compute()[0].to_numpy(),
             bins=bins,
             cmin=1e-10,
         )

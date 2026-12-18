@@ -28,7 +28,7 @@ DETECTOR_CONFIG = os.environ["DETECTOR_CONFIG"]
 
 df = pd.DataFrame({})
 for eng in Energy:
-    tree = uproot.open(f'sim_output/zdc_lyso/{DETECTOR_CONFIG}_gamma_{eng}GeV_theta_0deg_thru_0.3deg.eicrecon.edm4eic.root')['events']
+    tree = uproot.open(f'sim_output/zdc_lyso/{DETECTOR_CONFIG}_gamma_{eng}GeV_theta_0deg_thru_0.3deg.eicrecon.edm4eic.rnt.root')['events']
     ecal_reco_energy = ak.sum(tree['EcalFarForwardZDCClusters.energy'].array(), axis=-1)
     hcal_reco_energy = ak.sum(tree['HcalFarForwardZDCClusters.energy'].array(), axis=-1)
     ecal_rec_energy = ak.sum(tree['EcalFarForwardZDCRecHits.energy'].array(), axis=-1)

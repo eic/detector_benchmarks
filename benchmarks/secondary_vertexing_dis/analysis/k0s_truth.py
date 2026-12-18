@@ -16,6 +16,40 @@ import matplotlib.pyplot as plt
 import numpy as np
 import uproot
 
+
+def is_rntuple(path):
+    """True if the "events" object in this file is an RNTuple rather than a TTree"""
+    with uproot.open(path) as f:
+        return isinstance(f["events"], uproot.models.RNTuple.Model_ROOT_3a3a_RNTuple)
+
+def rntuple_filter(filter_name):
+    """Map TTree "Coll.member" patterns to whole RNTuple collections ("Coll" alone has no members)"""
+    collections = {name.split(".")[0] for name in filter_name}
+    return sorted(collections | {f"{name}.*" for name in collections})
+
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
+def read_events(path, branches):
+    """Read "Coll.member" branches from a TTree or RNTuple, returned as flat fields"""
+    filter_name = rntuple_filter(branches) if is_rntuple(path) else branches
+    with uproot.open(path) as f:
+        return flatten(f["events"].arrays(filter_name=filter_name))
+
+
 K0S_MASS = 0.4976  # GeV
 RADIUS_BINS = np.array([0, 2, 5, 10, 20, 50, 100, 200, 500])  # mm
 MASS_BINS = np.linspace(0.2, 1.0, 41)  # GeV
@@ -36,29 +70,28 @@ def process_file(path, vertices_collection, result):
     A = "ReconstructedChargedParticleAssociations"
     P = "MCParticles"
     branches = {
-        "pdg": f"{P}/{P}.PDG",
-        "end_x": f"{P}/{P}.endpoint.x",
-        "end_y": f"{P}/{P}.endpoint.y",
-        "dau_begin": f"{P}/{P}.daughters_begin",
-        "dau_end": f"{P}/{P}.daughters_end",
-        "dau_index": f"_{P}_daughters/_{P}_daughters.index",
-        "px": f"{R}/{R}.momentum.x",
-        "py": f"{R}/{R}.momentum.y",
-        "pz": f"{R}/{R}.momentum.z",
-        "energy": f"{R}/{R}.energy",
-        "assoc_rec": f"_{A}_rec/_{A}_rec.index",
-        "assoc_sim": f"_{A}_sim/_{A}_sim.index",
-        "assoc_weight": f"{A}/{A}.weight",
-        "vtx_x": f"{V}/{V}.position.x",
-        "vtx_y": f"{V}/{V}.position.y",
-        "vtx_chi2": f"{V}/{V}.chi2",
-        "vtx_ndf": f"{V}/{V}.ndf",
-        "vtx_begin": f"{V}/{V}.associatedParticles_begin",
-        "vtx_end": f"{V}/{V}.associatedParticles_end",
-        "vtx_index": f"_{V}_associatedParticles/_{V}_associatedParticles.index",
+        "pdg": f"{P}.PDG",
+        "end_x": f"{P}.endpoint.x",
+        "end_y": f"{P}.endpoint.y",
+        "dau_begin": f"{P}.daughters_begin",
+        "dau_end": f"{P}.daughters_end",
+        "dau_index": f"_{P}_daughters.index",
+        "px": f"{R}.momentum.x",
+        "py": f"{R}.momentum.y",
+        "pz": f"{R}.momentum.z",
+        "energy": f"{R}.energy",
+        "assoc_rec": f"_{A}_rec.index",
+        "assoc_sim": f"_{A}_sim.index",
+        "assoc_weight": f"{A}.weight",
+        "vtx_x": f"{V}.position.x",
+        "vtx_y": f"{V}.position.y",
+        "vtx_chi2": f"{V}.chi2",
+        "vtx_ndf": f"{V}.ndf",
+        "vtx_begin": f"{V}.associatedParticles_begin",
+        "vtx_end": f"{V}.associatedParticles_end",
+        "vtx_index": f"_{V}_associatedParticles.index",
     }
-    tree = uproot.open(path)["events"]
-    arrays = tree.arrays(list(branches.values()), library="ak")
+    arrays = read_events(path, list(branches.values()))
     events = {name: ak.to_list(arrays[branch]) for name, branch in branches.items()}
 
     for ev in range(len(events["pdg"])):

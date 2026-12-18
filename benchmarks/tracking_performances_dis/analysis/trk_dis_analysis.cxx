@@ -2,10 +2,7 @@
 #include <iostream>
 #include <string>
 
-#include <TChain.h>
 #include <TFile.h>
-#include <TTreeReader.h>
-#include <TTreeReaderArray.h>
 #include <TH1D.h>
 #include <TH2D.h>
 #include <Math/Vector3D.h>
@@ -19,6 +16,15 @@
 #include "fmt/core.h"
 
 #include "nlohmann/json.hpp"
+
+#include <podio/Reader.h>
+#include <edm4hep/MCParticleCollection.h>
+#include <edm4eic/MCRecoTrackParticleLinkCollection.h>
+#include <edm4eic/ReconstructedParticleCollection.h>
+
+R__LOAD_LIBRARY(podioIO)
+R__LOAD_LIBRARY(edm4hep)
+R__LOAD_LIBRARY(edm4eic)
 
 void trk_dis_analysis(const std::string& config_name)
 {
@@ -52,46 +58,10 @@ void trk_dis_analysis(const std::string& config_name)
 
     //--------------------------------------------------------------------------------------------------------------------------------------------
 
-    // Set up input file chain
-    TChain *mychain = new TChain("events");
-    mychain->Add(rec_file.c_str());
-
-    //--------------------------------------------------------------------------------------------------------------------------------------------
-
-    // Initialize reader
-    TTreeReader tr(mychain);
-
-    // Generated Particle Information
-    TTreeReaderArray<int>   gen_status(tr, "MCParticles.generatorStatus");
-    TTreeReaderArray<int>   gen_pid(tr, "MCParticles.PDG");
-    TTreeReaderArray<double> gen_px(tr, "MCParticles.momentum.x");
-    TTreeReaderArray<double> gen_py(tr, "MCParticles.momentum.y");
-    TTreeReaderArray<double> gen_pz(tr, "MCParticles.momentum.z");
-    TTreeReaderArray<double> gen_mass(tr, "MCParticles.mass"); //Not important here
-    TTreeReaderArray<float> gen_charge(tr, "MCParticles.charge");
-    TTreeReaderArray<double> gen_vx(tr, "MCParticles.vertex.x");
-    TTreeReaderArray<double> gen_vy(tr, "MCParticles.vertex.y");
-    TTreeReaderArray<double> gen_vz(tr, "MCParticles.vertex.z");
-
-    // Reconstructed real-seeded tracks (charged particles)
-    TTreeReaderArray<float> rec_px(tr, "ReconstructedChargedParticles.momentum.x");
-    TTreeReaderArray<float> rec_py(tr, "ReconstructedChargedParticles.momentum.y");
-    TTreeReaderArray<float> rec_pz(tr, "ReconstructedChargedParticles.momentum.z");
-    TTreeReaderArray<float> rec_mass(tr, "ReconstructedChargedParticles.mass");
-    TTreeReaderArray<int> rec_pdg(tr, "ReconstructedChargedParticles.PDG");
-    TTreeReaderArray<int> rec_type(tr, "ReconstructedChargedParticles.type");
-
-    // Reconstructed truth-seeded tracks (charged particles)
-    TTreeReaderArray<float> rec_ts_px(tr, "ReconstructedTruthSeededChargedParticles.momentum.x");
-    TTreeReaderArray<float> rec_ts_py(tr, "ReconstructedTruthSeededChargedParticles.momentum.y");
-    TTreeReaderArray<float> rec_ts_pz(tr, "ReconstructedTruthSeededChargedParticles.momentum.z");
-    TTreeReaderArray<float> rec_ts_mass(tr, "ReconstructedTruthSeededChargedParticles.mass");
-    TTreeReaderArray<int> rec_ts_pdg(tr, "ReconstructedTruthSeededChargedParticles.PDG");
-    TTreeReaderArray<int> rec_ts_type(tr, "ReconstructedTruthSeededChargedParticles.type");
-
-    // Hit-based track to MC Particle link weight
-    TTreeReaderArray<float> hit_link_weight(tr,"CentralCKFTrackLinks.weight"); //Real-seeded tracking
-    TTreeReaderArray<float> hit_link_weight_ts(tr,"CentralCKFTruthSeededTrackLinks.weight"); //Truth-seeded tracking
+    // Set up input file reader (TTree or RNTuple)
+    auto reader = podio::makeReader(rec_file);
+    const auto n_events = reader.getEvents();
+    ofile->cd(); // opening the input changes gDirectory; keep histograms in the output file
 
     //--------------------------------------------------------------------------------------------------------------------------------------------
     // Define Histograms
@@ -157,23 +127,39 @@ void trk_dis_analysis(const std::string& config_name)
     TVector3 track_vec; //Reconstructed track momentum vector
     int counter(0);
 
+    //Collections to read (only these are unpacked from file)
+    const std::vector<std::string> collections = {
+        "MCParticles", "ReconstructedChargedParticles", "ReconstructedTruthSeededChargedParticles",
+        "CentralCKFTrackLinks", "CentralCKFTruthSeededTrackLinks"};
+
     //Loop over events
-    std::cout<<"Analyzing "<<mychain->GetEntries()<<" events!"<<std::endl;
-    while (tr.Next()) {
+    std::cout<<"Analyzing "<<n_events<<" events!"<<std::endl;
+    for (size_t ievent = 0; ievent < n_events; ievent++) {
 
 	    if(counter%100==0) std::cout<<"Analyzing event "<<counter<<std::endl;
 	    counter++;
 
-        //Loop over generated particles
-        for(size_t igen=0;igen<gen_status.GetSize();igen++){
+        const auto event = reader.readEvent(ievent, collections);
+        const auto& mcparticles = event.get<edm4hep::MCParticleCollection>("MCParticles");
+        // Reconstructed real-seeded and truth-seeded tracks (charged particles)
+        const auto& rec_particles = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedChargedParticles");
+        const auto& rec_ts_particles = event.get<edm4eic::ReconstructedParticleCollection>("ReconstructedTruthSeededChargedParticles");
+        // Hit-based track to MC Particle links
+        const auto& track_links = event.get<edm4eic::MCRecoTrackParticleLinkCollection>("CentralCKFTrackLinks"); //Real-seeded tracking
+        const auto& track_links_ts = event.get<edm4eic::MCRecoTrackParticleLinkCollection>("CentralCKFTruthSeededTrackLinks"); //Truth-seeded tracking
 
-            auto charge = gen_charge[igen];
-            auto status = gen_status[igen];
+        //Loop over generated particles
+        for(const auto& mcp : mcparticles){
+
+            auto charge = mcp.getCharge();
+            auto status = mcp.getGeneratorStatus();
 
             //Require final-state, charged particle (no secondaries)
             if(status==1 && fabs(charge) > 0.01 ){
-                gen_vec.SetXYZM(gen_px[igen],gen_py[igen],gen_pz[igen],gen_mass[igen]);
-                gen_vertex.SetXYZ(gen_vx[igen],gen_vy[igen],gen_vz[igen]);
+                const auto& mom = mcp.getMomentum();
+                const auto& vtx = mcp.getVertex();
+                gen_vec.SetXYZM(mom.x,mom.y,mom.z,mcp.getMass());
+                gen_vertex.SetXYZ(vtx.x,vtx.y,vtx.z);
 
                 //Fill eta histogram
                 h1a->Fill(gen_vec.Eta());
@@ -183,11 +169,10 @@ void trk_dis_analysis(const std::string& config_name)
         } //End loop over generated particles
 
         //Loop over reconstructed real-seeded charged particles (copy of tracks with PID info)
-        size_t rec_mult = rec_type.GetSize();
+        for(const auto& rec : rec_particles){
 
-        for(size_t irec=0;irec<rec_mult;irec++){
-
-            rec_vec.SetXYZM(rec_px[irec],rec_py[irec],rec_pz[irec],rec_mass[irec]);
+            const auto& mom = rec.getMomentum();
+            rec_vec.SetXYZM(mom.x,mom.y,mom.z,rec.getMass());
 
             //Fill histograms
             h1b->Fill(rec_vec.Eta());
@@ -197,11 +182,10 @@ void trk_dis_analysis(const std::string& config_name)
         } //End loop over reconstructed particles
 
         //Loop over reconstructed truth-seeded charged particles (copy of tracks with PID info)
-        size_t rec_ts_mult = rec_ts_type.GetSize();
+        for(const auto& rec : rec_ts_particles){
 
-        for(size_t irec=0;irec<rec_ts_mult;irec++){
-
-            rec_vec.SetXYZM(rec_ts_px[irec],rec_ts_py[irec],rec_ts_pz[irec],rec_ts_mass[irec]);
+            const auto& mom = rec.getMomentum();
+            rec_vec.SetXYZM(mom.x,mom.y,mom.z,rec.getMass());
 
             //Fill histograms
             h1c->Fill(rec_vec.Eta());
@@ -211,17 +195,17 @@ void trk_dis_analysis(const std::string& config_name)
         } //End loop over reconstructed particles
 
         // Loop over hit-based links
-        for(size_t ilink=0; ilink<hit_link_weight.GetSize(); ilink++){
+        for(const auto& link : track_links){
 
-            auto link_weight = hit_link_weight[ilink];
+            auto link_weight = link.getWeight();
             h2a->Fill(link_weight);
 
         } //End loop over hit links
 
         // Loop over truth-seeded hit-based links
-        for(size_t ilink=0; ilink<hit_link_weight_ts.GetSize(); ilink++){
+        for(const auto& link : track_links_ts){
 
-            auto link_weight = hit_link_weight_ts[ilink];
+            auto link_weight = link.getWeight();
             h2b->Fill(link_weight);
 
         } //End loop over hit links

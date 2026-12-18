@@ -16,12 +16,28 @@ except:
     pass
 
 #read files
+def flatten(events):
+    """Flatten RNTuple nested records into the TTree-style "Coll.member.sub" fields"""
+    if not events.fields or any("." in name for name in events.fields):
+        return events
+    flat = {}
+    def walk(array, name):
+        fields = ak.fields(array)
+        if fields:
+            for field in fields:
+                walk(array[field], f"{name}.{field}")
+        else:
+            flat[name] = array
+    for field in events.fields:
+        walk(events[field], field)
+    return ak.zip(flat, depth_limit=1)
+
 arrays_sim={}
 for p in 20,30,40,50,60,70,80:
-    arrays_sim[p] = ur.concatenate({
-        f'sim_output/insert_neutron/{config}_rec_neutron_{p}GeV_{index}.edm4eic.root': 'events'
+    arrays_sim[p] = flatten(ur.concatenate({
+        f'sim_output/insert_neutron/{config}_rec_neutron_{p}GeV_{index}.edm4eic.rnt.root': 'events'
         for index in range(5)
-    })
+    }))
 
 def gauss(x, A,mu, sigma):
     return A * np.exp(-(x-mu)**2/(2*sigma**2))

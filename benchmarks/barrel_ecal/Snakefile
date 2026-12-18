@@ -156,10 +156,12 @@ rule emcal_energy_scan:
         expand("{{DETECTOR_CONFIG}}/sim_output/energy_scan/{energy}/sim_emcal_barrel_{{PARTICLE}}.edm4hep.rnt.root", energy=ENERGY_SCAN_ENERGIES),
     output:
         "{DETECTOR_CONFIG}/sim_output/emcal_barrel_energy_scan_points_{PARTICLE}.txt",
-    run:
-        with open(output[0], "wt") as fp:
-            for energy in ENERGY_SCAN_ENERGIES:
-                fp.write(f"{energy}\n")
+    params:
+        ENERGIES=ENERGY_SCAN_ENERGIES,
+    shell:
+        """
+printf '%s\n' {params.ENERGIES} > {output:q}
+"""
 
 
 rule emcal_barrel_particles_energy_scan_analysis:

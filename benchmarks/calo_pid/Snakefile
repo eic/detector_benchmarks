@@ -84,9 +84,10 @@ rule calo_pid_input_list:
         ),
     output:
         "listing/calo_pid/{DETECTOR_CONFIG}/{PARTICLE}.lst",
-    run:
-        with open(output[0], "wt") as fp:
-            fp.write("\n".join(input))
+    shell:
+        """
+printf '%s\n' {input:q} > {output:q}
+"""
 
 
 rule calo_pid:

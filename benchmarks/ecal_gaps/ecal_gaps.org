@@ -91,12 +91,20 @@ def flatten(events):
         walk(events[field], field)
     return ak.zip(flat, depth_limit=1)
 
+def read_rntuple(path, entry_stop=None):
+    """Read one RNTuple file into TTree-style flat fields"""
+    with uproot.open(path) as f:
+        return flatten(f["events"].arrays(filter_name=filter_name, entry_stop=entry_stop))
+
 # FIXME: uproot < 5.7.8 cannot project RNTuple columns in uproot.dask (scikit-hep/uproot5#1783, #1785),
-# so RNTuple inputs are read eagerly and wrapped for the dask-based analysis below.
+# so RNTuple inputs are read with one dask task per file instead. Each worker reads its own file,
+# so the data never passes through this process or the task graph.
 def read_events(files, **kwargs):
-    if is_rntuple(next(iter(files))):
-        events = flatten(uproot.concatenate(files, filter_name=filter_name))
-        return dak.from_awkward(events, npartitions=len(files))
+    paths = list(files)
+    if is_rntuple(paths[0]):
+        meta = read_rntuple(paths[0], entry_stop=1)
+        meta = ak.Array(meta.layout.to_typetracer(forget_length=True), behavior=meta.behavior)
+        return dak.from_map(read_rntuple, paths, label="read-rntuple", meta=meta)
     return uproot.dask(files, filter_name=filter_name, **kwargs)
 
 @functools.cache

@@ -119,12 +119,23 @@ def filter_name(name):
     return collection.endswith("Hits") or collection == "MCParticles"
 
 # FIXME: uproot < 5.7.8 cannot project RNTuple columns in uproot.dask (scikit-hep/uproot5#1783, #1785),
-# so read eagerly and wrap for the dask-based analysis below. With uproot >= 5.7.8, restore:
+# so read the file in entry ranges with one dask task each. Each worker reads its own range, so the
+# data never passes through this process or the task graph. With uproot >= 5.7.8, restore:
 #   uproot.dask({path: "events"}, filter_name=filter_name, open_files=False, steps_per_file=32)
-def read_events(path):
-    # uproot.concatenate does not support RNTuple either, so open the single file directly
+def read_entries(path, entry_start, entry_stop):
     with uproot.open(path) as f:
-        return dak.from_awkward(f["events"].arrays(filter_name=filter_name), npartitions=1)
+        return f["events"].arrays(filter_name=filter_name, entry_start=entry_start, entry_stop=entry_stop)
+
+def read_events(path, steps=32):
+    with uproot.open(path) as f:
+        num_entries = f["events"].num_entries
+    bounds = np.unique(np.linspace(0, num_entries, steps + 1, dtype=int))
+    meta = read_entries(path, 0, min(1, num_entries))
+    meta = ak.Array(meta.layout.to_typetracer(forget_length=True), behavior=meta.behavior)
+    return dak.from_map(
+        read_entries, [path] * (len(bounds) - 1), bounds[:-1].tolist(), bounds[1:].tolist(),
+        label="read-rntuple", meta=meta, divisions=tuple(bounds.tolist()),
+    )
 
 def field(events, path):
     # TTree reads have flat "Coll.member.sub" fields, RNTuple reads have nested records
@@ -229,10 +240,10 @@ for collection_name in ["EcalEndcapNHits", "EcalEndcapPHits"]:
     for dataset_ix, (label, ds) in enumerate(datasets.items()):
         events = ds["events"]
 
-        energy_sums = ak.sum(field(events, f"{collection_name}.energy").head(10000), axis=1)
+        energy_sums = ak.sum(field(events, f"{collection_name}.energy")[:10000].compute(), axis=1)
         event_id = ak.argmax(energy_sums)
-        xs = field(events, f"{collection_name}.position.x").head(event_id + 1)[event_id].to_numpy()
-        ys = field(events, f"{collection_name}.position.y").head(event_id + 1)[event_id].to_numpy()
+        xs = field(events, f"{collection_name}.position.x")[event_id:event_id + 1].compute()[0].to_numpy()
+        ys = field(events, f"{collection_name}.position.y")[event_id:event_id + 1].compute()[0].to_numpy()
 
         bin_widths = [None, None]
         for ix, vals in enumerate([xs, ys]):
@@ -250,7 +261,7 @@ for collection_name in ["EcalEndcapNHits", "EcalEndcapPHits"]:
         plt.hist2d(
             xs,
             ys,
-            weights=field(events, f"{collection_name}.energy").head(event_id + 1)[event_id].to_numpy(),
+            weights=field(events, f"{collection_name}.energy")[event_id:event_id + 1].compute()[0].to_numpy(),
             bins=bins,
             cmin=1e-10,
         )

@@ -162,11 +162,12 @@ exec ddsim \
 rule matplotlibrc:
     output:
         ".matplotlibrc",
-    run:
-        with open(output[0], "wt") as fp:
-            fp.write("backend: Agg\n")
-            # interactive mode prevents plt.show() from blocking
-            fp.write("interactive : True\n")
+    # interactive mode prevents plt.show() from blocking
+    # (shell rather than run: to avoid spawning a snakemake subprocess per job)
+    shell:
+        """
+printf 'backend: Agg\ninteractive : True\n' > {output:q}
+"""
 
 
 rule org2py:

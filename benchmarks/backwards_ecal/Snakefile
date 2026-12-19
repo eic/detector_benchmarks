@@ -115,9 +115,10 @@ rule backwards_ecal_dis_local_sim_list:
         ),
     output:
         "listing/backwards_ecal_dis/local/{DETECTOR_CONFIG}/{EBEAM}x{PBEAM}/minQ2={MINQ2}.lst",
-    run:
-        with open(output[0], "wt") as fp:
-            fp.write("\n".join(input) + "\n")
+    shell:
+        """
+printf '%s\n' {input:q} > {output:q}
+"""
 
 
 rule backwards_ecal_local_sim_list:
@@ -128,9 +129,10 @@ rule backwards_ecal_local_sim_list:
         ),
     output:
         "listing/backwards_ecal/local/{DETECTOR_CONFIG}/{PARTICLE}/{ENERGY}/{PHASE_SPACE}.lst",
-    run:
-        with open(output[0], "wt") as fp:
-            fp.write("\n".join(input))
+    shell:
+        """
+printf '%s\n' {input:q} > {output:q}
+"""
 
 
 if config.get("stream_from_xrootd", True) not in [False, "", "0", "false"]:
